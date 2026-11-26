@@ -28,13 +28,24 @@ RCT_EXPORT_MODULE(HyperswitchVaultHosted)
 
 #pragma mark - NativeHyperswitchVaultHostedSpec
 
+/*
+ * On iOS this module is registered for every engine in the app (codegen's modulesProvider), so the
+ * merchant's engine can call it too. Only the instance the vault's own engine made carries events:
+ * any other is ignored, so code in the merchant's engine cannot fail or end a form from outside.
+ */
 - (void)emitFieldEvent:(NSInteger)rootTag eventName:(NSString *)eventName payload:(NSString *)payload
 {
+  if (![HyperswitchVaultEngine.shared isAttached:self]) {
+    return;
+  }
   [HyperswitchVaultEngine.shared deliver:rootTag eventName:eventName payload:payload ?: @"{}"];
 }
 
 - (void)emitFormEvent:(NSInteger)rootTag eventName:(NSString *)eventName payload:(NSString *)payload
 {
+  if (![HyperswitchVaultEngine.shared isAttached:self]) {
+    return;
+  }
   [HyperswitchVaultEngine.shared deliver:rootTag eventName:eventName payload:payload ?: @"{}"];
 }
 

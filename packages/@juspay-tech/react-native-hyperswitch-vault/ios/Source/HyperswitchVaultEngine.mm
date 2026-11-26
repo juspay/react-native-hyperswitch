@@ -241,6 +241,11 @@ static RCTReleaseLevel AppReleaseLevel(void)
   _module = module;
 }
 
+- (BOOL)isAttached:(HyperswitchVaultHostedModule *)module
+{
+  return module != nil && _module == module;
+}
+
 - (BOOL)send:(NSDictionary *)command
 {
   HyperswitchVaultHostedModule *module = _module;

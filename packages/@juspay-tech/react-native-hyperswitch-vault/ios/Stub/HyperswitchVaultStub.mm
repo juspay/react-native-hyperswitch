@@ -124,3 +124,9 @@ RCT_EXPORT_MODULE(HyperswitchVaultHosted)
 }
 
 @end
+
+/* React Native 0.76's generated component provider links against this function by name. */
+Class<RCTComponentViewProtocol> HyperswitchVaultFieldViewCls(void)
+{
+  return HyperswitchVaultFieldView.class;
+}
