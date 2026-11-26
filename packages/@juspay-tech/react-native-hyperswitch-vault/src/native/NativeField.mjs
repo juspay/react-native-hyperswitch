@@ -57,10 +57,14 @@ export const NativeField = React.forwardRef(function NativeField({ context, elem
       case FieldEvent.Change:
         callbacks.current.onChange?.(payload);
         break;
+      case FieldEvent.Error:
+        /* The field's root in the vault's engine could not run: without it the form cannot pay. */
+        context.fieldFailed?.();
+        break;
       default:
         break;
     }
-  }, []);
+  }, [context]);
 
   React.useImperativeHandle(
     ref,

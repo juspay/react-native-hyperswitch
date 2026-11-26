@@ -21,8 +21,12 @@ class HyperswitchVaultFormsModule(context: ReactApplicationContext) :
 
   private val main = Handler(Looper.getMainLooper())
 
-  /* The forms this engine opened, so they end with it (a reload of the merchant's JavaScript). */
+  /* The forms this engine opened, so they end with it (a reload of the merchant's JavaScript). Main thread only. */
   private val opened = mutableSetOf<String>()
+
+  /* Set when this module's engine goes away; a form asked for after that is not opened. */
+  @Volatile
+  private var invalidated = false
 
   override fun getTypedExportedConstants(): Map<String, Any> = mapOf(
     "newArchitecture" to BuildConfig.IS_NEW_ARCHITECTURE_ENABLED,
@@ -38,6 +42,7 @@ class HyperswitchVaultFormsModule(context: ReactApplicationContext) :
       send(formId, VaultProtocol.FORM_ERROR, JSONObject(mapOf("message" to NO_ACTIVITY)).toString())
       return@onMain
     }
+    if (invalidated) return@onMain
     opened.add(formId)
     VaultForms.open(formId, activity, settings) { name, payload -> send(formId, name, payload) }
   }
@@ -61,10 +66,17 @@ class HyperswitchVaultFormsModule(context: ReactApplicationContext) :
     }
   }
 
+  /*
+   * React Native calls this on its own background thread, while `opened` changes on main. So the
+   * forms are read and closed on main, after any open or close already posted there.
+   */
   override fun invalidate() {
-    val leaving = opened.toList()
-    opened.clear()
-    onMain { leaving.forEach(VaultForms::close) }
+    invalidated = true
+    onMain {
+      val leaving = opened.toList()
+      opened.clear()
+      leaving.forEach(VaultForms::close)
+    }
     super.invalidate()
   }
 

@@ -13,6 +13,15 @@ import { formSettings, read, tokenizeResultOf } from './out.mjs';
 /* Tells the fields below which form they are part of, and that they are on the native path. */
 export const NativeFormContext = React.createContext(null);
 
+/* Says that the form left the native path, never why: a reason from the vault's engine could carry text. */
+const warnFallBack = () => {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.warn(
+      '[@juspay-tech/react-native-hyperswitch-vault] The card form stopped in the vault\'s engine; it now shows the plain fields.'
+    );
+  }
+};
+
 let formCount = 0;
 /* Unique for every mounted form in this engine, across reloads of a screen. */
 const newFormId = () => `vault-form-${Date.now().toString(36)}-${(formCount += 1)}`;
@@ -53,10 +62,14 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
           break;
         case FormEvent.Error:
           /*
-           * A form that never came up has no field on screen and nothing typed, so this form can
-           * still be shown the plain way. After that it is too late to switch: a card may be in it.
+           * Before mount the form never came up. After mount every form error means the vault's
+           * form is gone (its root crashed, the engine stopped, or new settings could not be read),
+           * and with it whatever was typed: its fields would stay blank and tokenize() would blame
+           * the payer. Either way this form switches to the plain fields, which come back empty and
+           * report their own first change. The handle the merchant holds follows (handle.mjs).
            */
-          if (!mounted) giveUp.current();
+          if (mounted) warnFallBack();
+          giveUp.current();
           break;
         default:
           break;
@@ -91,6 +104,11 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
     [forms, id]
   );
 
-  const context = React.useMemo(() => ({ forms, formId: id }), [forms, id]);
+  /* A field whose root fails takes the whole form to the plain fields: the form cannot pay without it. */
+  const fieldFailed = React.useCallback(() => {
+    warnFallBack();
+    giveUp.current();
+  }, []);
+  const context = React.useMemo(() => ({ forms, formId: id, fieldFailed }), [forms, id, fieldFailed]);
   return React.createElement(NativeFormContext.Provider, { value: context }, children);
 });
