@@ -166,3 +166,22 @@ test('handle: one object that follows whichever form is mounted, and refuses whe
 
   assert.deepEqual(calls, ['native reset', 'native focus cardCvc', 'plain reset', 'plain focus cardExpiry']);
 });
+
+test('fieldOut: a box with a fixed width sizes the native view like the plain outer view', () => {
+  /* S2SDemo's saved-card CVC: straight in a row, sized by styles.container. */
+  const cvc = fieldOut({ styles: { container: { width: 68, height: 46, paddingHorizontal: 8, borderWidth: 1 } } }, flatten);
+  assert.deepEqual(cvc.placement, { width: 68 });
+
+  const framed = fieldOut(
+    { styles: { root: { paddingHorizontal: 4, borderLeftWidth: 1, borderWidth: 2 }, container: { width: 60, marginLeft: 3, marginHorizontal: 5 } } },
+    flatten
+  );
+  /* 60 + margins 3 (left wins) + 5, + padding 4 + 4, + border 1 (left wins) + 2 */
+  assert.equal(framed.placement.width, 60 + 3 + 5 + 4 + 4 + 1 + 2);
+
+  /* A width or flex the merchant put on the root decides instead; a box without a fixed width fills. */
+  assert.equal(fieldOut({ styles: { root: { width: 120 }, container: { width: 68 } } }, flatten).placement.width, 120);
+  assert.equal(fieldOut({ styles: { root: { flex: 1 }, container: { width: 68 } } }, flatten).placement.width, undefined);
+  assert.equal(fieldOut({ styles: { container: { width: '50%' } } }, flatten).placement.width, undefined);
+  assert.equal(fieldOut({ styles: { input: { fontSize: 13 } } }, flatten).placement.width, undefined);
+});

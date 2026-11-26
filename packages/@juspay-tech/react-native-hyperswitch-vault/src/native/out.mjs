@@ -58,6 +58,37 @@ const PLACEMENT = new Set([
  * A field's settings as JSON text, and the placement styles for its native view.
  * Styles are flattened to plain objects first: a registered or nested style cannot cross as it is.
  */
+/* One side of a box style, as React Native resolves it: the side, then start/end, then the axis, then all. */
+const side = (style, keys) => {
+  for (const key of keys) {
+    const value = style?.[key];
+    if (typeof value === 'number') return value;
+  }
+  return 0;
+};
+const horizontal = (style, prefix, suffix = '') =>
+  side(style, [`${prefix}Left${suffix}`, `${prefix}Start${suffix}`, ...(suffix ? [] : [`${prefix}Horizontal`]), `${prefix}${suffix}`]) +
+  side(style, [`${prefix}Right${suffix}`, `${prefix}End${suffix}`, ...(suffix ? [] : [`${prefix}Horizontal`]), `${prefix}${suffix}`]);
+
+/*
+ * The width the plain field's outer view would take when nothing outside gives it one.
+ *
+ * On the plain path the field's outer view (styles.root) has no width of its own: in a column it
+ * stretches, and in a row it shrinks to its content. The native view cannot shrink to content (its
+ * content is in another engine), so it fills by default. That is right in a column and wrong when
+ * the field sits straight in a row: a CVC box given `styles.container.width` next to a flex: 1
+ * selector would take the whole row. So when the box has a fixed width and the root has none, the
+ * native view takes the width the plain outer view would have: the box, its horizontal margins,
+ * and the root's horizontal padding and border.
+ */
+const contentWidth = (styles) => {
+  const box = styles.container;
+  if (typeof box?.width !== 'number') return undefined;
+  const root = styles.root;
+  if (root && ('width' in root || 'flex' in root || 'flexGrow' in root || 'flexBasis' in root)) return undefined;
+  return box.width + horizontal(box, 'margin') + horizontal(root, 'padding') + horizontal(root, 'border', 'Width');
+};
+
 export function fieldOut(props, flatten) {
   const settings = pick(props, FIELD_SETTINGS);
   const placement = {};
@@ -71,6 +102,10 @@ export function fieldOut(props, flatten) {
         (PLACEMENT.has(key) ? placement : inside)[key] = styles.root[key];
       }
       styles.root = inside;
+    }
+    if (placement.width === undefined) {
+      const width = contentWidth({ ...styles, root: styles.root && { ...styles.root, ...placement } });
+      if (width !== undefined) placement.width = width;
     }
     settings.styles = styles;
   }
