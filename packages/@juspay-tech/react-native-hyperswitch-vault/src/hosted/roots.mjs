@@ -27,6 +27,7 @@ import { createDetachedCardForm } from '../createDetachedCardForm.mjs';
 import { SETTINGS } from '../detachedSettings.mjs';
 import { attachField, getForm, openForm, subscribe } from './forms.mjs';
 import { ELEMENT_TYPES, FieldEvent, FormEvent, PROTOCOL_VERSION } from './protocol.mjs';
+import { followForm } from './follow.mjs';
 
 const FIELDS = {
   cardNumber: CardNumberField,
@@ -116,13 +117,15 @@ export function makeRoots(bridge) {
         bridge.emitForm(rootTag, FormEvent.Error, { message: `Card form "${formId}" is already open.` });
         return undefined;
       }
-      const offReady = form.on('ready', (event) => bridge.emitForm(rootTag, FormEvent.Ready, event));
-      const offChange = form.on('change', (event) => bridge.emitForm(rootTag, FormEvent.Change, event));
       /* The Host below ran its effects before this one, so tokenize() can already reach it. */
       bridge.emitForm(rootTag, FormEvent.Mounted, {});
+      /* After Mounted, so the first change (made while the Host mounted) arrives on an open form. */
+      const unfollow = followForm(form, {
+        onReady: (event) => bridge.emitForm(rootTag, FormEvent.Ready, event),
+        onChange: (event) => bridge.emitForm(rootTag, FormEvent.Change, event),
+      });
       return () => {
-        offReady();
-        offChange();
+        unfollow();
         close();
       };
     }, [form, formId, rootTag]);

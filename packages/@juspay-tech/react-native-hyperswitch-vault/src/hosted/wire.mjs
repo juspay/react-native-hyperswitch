@@ -63,16 +63,21 @@ const FIELD_ERROR_CODES = [
 ];
 const ELIGIBILITY = ['unknown', 'pending', 'allowed', 'denied'];
 const SESSION_STATUS = ['valid', 'invalid', 'absent', 'expired', 'consumed'];
+/* The whole public union (VaultResult.safeVaultErrorCode), so no code the vault adds is rewritten. */
 const ERROR_CODES = [
   'validation_error',
   'incomplete_field_set',
   'session_expired',
   'session_consumed',
+  'tokenization_in_progress',
   'confirm_in_progress',
   'tokenization_failed',
   'invalid_session',
   'unsupported_configuration',
   'unknown_outcome',
+  'payment_failed',
+  'forbidden_card_data',
+  'card_not_eligible',
 ];
 const ERROR_TYPES = ['validation_error', 'api_error', 'card_error'];
 

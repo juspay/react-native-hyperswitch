@@ -9,6 +9,7 @@ import { attachField, getForm, openForm, subscribe } from '../src/hosted/forms.m
 import { run, startCommands } from '../src/hosted/commands.mjs';
 import { makeBridge } from '../src/hosted/bridge.mjs';
 import { silenceConsole } from '../src/hosted/quiet.mjs';
+import { followForm } from '../src/hosted/follow.mjs';
 import { FormEvent, FieldEvent } from '../src/hosted/protocol.mjs';
 
 const PAN = '4242424242424242';
@@ -277,6 +278,47 @@ test('commands: a form that throws, or whose tokenize rejects, still answers', a
   closeA();
   closeB();
   stop();
+});
+
+test('follow: the change a form made before anyone listened is sent once, then live events', () => {
+  const listeners = { ready: new Set(), change: new Set() };
+  let latest = { complete: false, empty: true };
+  const form = {
+    on: (event, listener) => {
+      listeners[event].add(listener);
+      return () => listeners[event].delete(listener);
+    },
+    getState: () => latest,
+  };
+  const sent = [];
+  const unfollow = followForm(form, {
+    onReady: (event) => sent.push(['ready', event]),
+    onChange: (event) => sent.push(['change', event]),
+  });
+  assert.deepEqual(sent, [['change', { complete: false, empty: true }]]);
+  latest = { complete: true, empty: false };
+  for (const listener of listeners.change) listener(latest);
+  for (const listener of listeners.ready) listener({ elementType: 'cardNumber' });
+  assert.deepEqual(sent.slice(1), [
+    ['change', { complete: true, empty: false }],
+    ['ready', { elementType: 'cardNumber' }],
+  ]);
+  unfollow();
+  assert.equal(listeners.change.size + listeners.ready.size, 0);
+
+  /* A form that has not emitted yet replays nothing. */
+  const quiet = [];
+  followForm({ on: () => () => {}, getState: () => null }, { onReady: () => {}, onChange: (e) => quiet.push(e) });
+  assert.deepEqual(quiet, []);
+});
+
+test('wire: every public error code passes through; an unknown one becomes tokenization_failed', () => {
+  for (const code of ['tokenization_in_progress', 'payment_failed', 'forbidden_card_data', 'card_not_eligible', 'unknown_outcome']) {
+    const result = tokenizeResult({ status: 'error', error: { code, message: 'm', type: 'api_error' } });
+    assert.equal(result.error.code, code);
+  }
+  const unknown = tokenizeResult({ status: 'error', error: { code: 'made_up', message: 'm', type: 'api_error' } });
+  assert.equal(unknown.error.code, 'tokenization_failed');
 });
 
 test('quiet: log, info, debug and trace go nowhere; warn and error stay', () => {
