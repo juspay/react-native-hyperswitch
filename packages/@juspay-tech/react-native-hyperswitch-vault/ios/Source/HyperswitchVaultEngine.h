@@ -59,6 +59,9 @@ NS_ASSUME_NONNULL_BEGIN
 /* The module of this engine that carries commands to the bundle. */
 - (void)attach:(HyperswitchVaultHostedModule *)module;
 
+/* Whether `module` is that one. Any other instance belongs to another engine (the merchant's). */
+- (BOOL)isAttached:(HyperswitchVaultHostedModule *)module;
+
 - (void)forget:(HyperswitchVaultSurface *)surface;
 
 @end
