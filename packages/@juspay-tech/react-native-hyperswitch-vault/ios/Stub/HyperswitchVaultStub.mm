@@ -1,11 +1,11 @@
 /*
  * What an app links when the vault's own engine is not built into it: React Native older than the
- * bundle is built for, or the app chose to build without the native fields (the podspec decides).
+ * bundle is built for (the podspec decides, and says so in the `pod install` output).
  *
  * React Native's generated code names these three classes for every app on the new architecture,
  * and a missing view class would crash the app at start. So they exist here, and do nothing: the
- * module reports that there is no bundle, the vault's JavaScript reads that and renders the card
- * fields in plain JavaScript, as it did before there was a native path.
+ * module reports that there is no bundle, and the vault's JavaScript reads that: the card fields are
+ * native only, so the card form reports unsupported_configuration and draws no field.
  */
 #import <React/RCTUtils.h>
 #import <React/RCTVersion.h>
