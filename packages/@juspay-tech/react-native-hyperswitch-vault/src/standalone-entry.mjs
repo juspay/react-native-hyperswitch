@@ -26,10 +26,10 @@ import { createCardForm as createCardFormImpl } from './createCardForm.mjs';
 import { createDetachedCardForm as createDetachedCardFormImpl } from './createDetachedCardForm.mjs';
 
 /*
- * The form and its fields choose, when they render, between the native path (each field a native
- * view whose content runs in the vault's own engine) and the plain JavaScript one. The choice and
- * its rule are in ./native/choosers.mjs and ./native/availability.mjs. The names, props, events and
- * handles are the same on both paths.
+ * The form and its fields run on the native path only (each field a native view whose content runs
+ * in the vault's own engine). Where that cannot run, the form reports unsupported_configuration
+ * through onError and tokenize(), and draws no field; inside an SDK's own engine the plain fields
+ * render. The rule is in ./native/choosers.mjs and ./native/availability.mjs.
  */
 export const CardForm = CardFormChooser;
 export const CardNumberField = CardNumberFieldChooser;

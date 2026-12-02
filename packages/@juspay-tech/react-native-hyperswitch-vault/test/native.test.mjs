@@ -3,9 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { supports } from '../src/native/rule.mjs';
+import { NO_NATIVE_MODULE, STOPPED, supports, whyNot } from '../src/native/rule.mjs';
 import { fieldOut, formSettings, read, tokenizeResultOf } from '../src/native/out.mjs';
-import { forwardingHandle } from '../src/native/handle.mjs';
+import { forwardingHandle, idleFieldHandle, refusingHandle, unsupportedError } from '../src/native/handle.mjs';
 import { PROTOCOL_VERSION, TESTED_REACT_NATIVE } from '../src/hosted/protocol.mjs';
 
 const good = { newArchitecture: true, bundled: true, protocolVersion: PROTOCOL_VERSION, reactNativeMinor: 86 };
@@ -185,3 +185,39 @@ test('fieldOut: a box with a fixed width sizes the native view like the plain ou
   assert.equal(fieldOut({ styles: { container: { width: '50%' } } }, flatten).placement.width, undefined);
   assert.equal(fieldOut({ styles: { input: { fontSize: 13 } } }, flatten).placement.width, undefined);
 });
+
+test('rule: when the native path cannot run, the reason names the app\'s setup', () => {
+  assert.equal(whyNot(good), null);
+  assert.match(whyNot({ ...good, newArchitecture: false }), /new architecture/);
+  assert.match(whyNot({ ...good, bundled: false }), /built without the vault's engine/);
+  assert.match(whyNot({ ...good, protocolVersion: PROTOCOL_VERSION + 1 }), /Rebuild the app/);
+  assert.match(whyNot({ ...good, reactNativeMinor: 81 }), /React Native 0\.81 is not supported .*0\.82 to 0\.88/);
+  assert.match(whyNot({ ...good, reactNativeMinor: TESTED_REACT_NATIVE.to + 1 }), /not supported/);
+  assert.match(whyNot(null), /no information/);
+  assert.match(NO_NATIVE_MODULE, /not rebuilt/);
+  assert.match(NO_NATIVE_MODULE, /\/jest/, 'points unit tests at the Jest mock');
+});
+
+test('refusing form: every tokenize is refused with unsupported_configuration and the reason; nothing throws', async () => {
+  const handle = refusingHandle(STOPPED);
+  const first = await handle.tokenize();
+  assert.equal(first.status, 'error');
+  assert.equal(first.error.code, 'unsupported_configuration');
+  assert.equal(first.error.message, STOPPED);
+  assert.equal((await handle.tokenize()).error.code, 'unsupported_configuration', 'every time, not once');
+  assert.equal((await handle.confirmPayment({})).error.code, 'unsupported_configuration');
+  handle.reset();
+  handle.focus('cardNumber');
+
+  /* Through the one handle the merchant holds, after a native form stopped. */
+  const held = forwardingHandle(() => handle);
+  assert.equal((await held.tokenize()).error.message, STOPPED);
+
+  /* What onError receives, and a field's idle handle. */
+  assert.deepEqual(unsupportedError('why'), { code: 'unsupported_configuration', message: 'why', type: 'api_error' });
+  idleFieldHandle.focus();
+  idleFieldHandle.blur();
+  idleFieldHandle.clear();
+  assert.ok(Object.isFrozen(idleFieldHandle));
+});
+

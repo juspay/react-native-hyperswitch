@@ -9,18 +9,14 @@
 import * as React from 'react';
 import { FormEvent } from '../hosted/protocol.mjs';
 import { formSettings, read, tokenizeResultOf } from './out.mjs';
+import { DID_NOT_START, FIELD_STOPPED, STOPPED } from './rule.mjs';
 
-/* Tells the fields below which form they are part of, and that they are on the native path. */
+/*
+ * Tells the fields below which form they are part of: the native form's context, REFUSED under a
+ * form that cannot run here (choosers.mjs), or null under the plain form of an SDK's own engine.
+ */
 export const NativeFormContext = React.createContext(null);
-
-/* Says that the form left the native path, never why: a reason from the vault's engine could carry text. */
-const warnFallBack = () => {
-  if (typeof __DEV__ !== 'undefined' && __DEV__) {
-    console.warn(
-      '[@juspay-tech/react-native-hyperswitch-vault] The card form stopped in the vault\'s engine; it now shows the plain fields.'
-    );
-  }
-};
+export const REFUSED = Object.freeze({ refused: true });
 
 let formCount = 0;
 /* Unique for every mounted form in this engine, across reloads of a screen. */
@@ -62,14 +58,14 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
           break;
         case FormEvent.Error:
           /*
-           * Before mount the form never came up. After mount every form error means the vault's
+           * Before mount the form never came up (the engine did not start, or the form did not open
+           * within the native side's time limit). After mount every form error means the vault's
            * form is gone (its root crashed, the engine stopped, or new settings could not be read),
            * and with it whatever was typed: its fields would stay blank and tokenize() would blame
-           * the payer. Either way this form switches to the plain fields, which come back empty and
-           * report their own first change. The handle the merchant holds follows (handle.mjs).
+           * the payer. Either way this form stops and reports why (choosers.mjs); there is no plain
+           * fallback. The reason is ours, never text from the vault's engine.
            */
-          if (mounted) warnFallBack();
-          giveUp.current();
+          giveUp.current(mounted ? STOPPED : DID_NOT_START);
           break;
         default:
           break;
@@ -104,10 +100,9 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
     [forms, id]
   );
 
-  /* A field whose root fails takes the whole form to the plain fields: the form cannot pay without it. */
+  /* A field whose root fails stops the whole form: the form cannot pay without it. */
   const fieldFailed = React.useCallback(() => {
-    warnFallBack();
-    giveUp.current();
+    giveUp.current(FIELD_STOPPED);
   }, []);
   const context = React.useMemo(() => ({ forms, formId: id, fieldFailed }), [forms, id, fieldFailed]);
   return React.createElement(NativeFormContext.Provider, { value: context }, children);

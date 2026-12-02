@@ -7,9 +7,10 @@ import com.facebook.react.uimanager.ViewManager
 
 /*
  * What an app links when the vault's own engine cannot run in it: React Native older than the
- * bundle is built for, the old architecture, or the app chose to build without the native fields
- * (android/build.gradle decides). It registers nothing. The vault's JavaScript finds no native
- * module and renders the card fields in plain JavaScript, as it did before there was a native path.
+ * bundle is built for, the old architecture, or no Hermes (android/build.gradle decides, and says so
+ * in the build log). It registers nothing. The vault's JavaScript finds no native module, and since
+ * the card fields are native only, the card form reports unsupported_configuration and draws no
+ * field.
  *
  * The class has the same name as the real package because autolinking names it in the app's
  * generated code either way. It uses only what every supported React Native version has.

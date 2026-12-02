@@ -30,6 +30,10 @@
       "require": "./dist/cjs/orchestration.js",
       "default": "./dist/esm/orchestration.js"
     },
+    "./jest": {
+      "types": "./jest/index.d.ts",
+      "default": "./jest/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -40,6 +44,7 @@
     "android",
     "src/specs",
     "react-native.config.js",
+    "jest",
     "BUNDLE-PROVENANCE.md",
     "!android/build",
     "README.md",

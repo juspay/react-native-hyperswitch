@@ -112,7 +112,15 @@ type MerchantProps<P> = Omit<P, 'eligibility' | 'cardholderName' | 'localisation
   readonly onChange?: (event: VaultCardFormChange) => void;
 };
 
-export type CardFormProps = MerchantProps<ProviderPropsInternal>;
+export type CardFormProps = MerchantProps<ProviderPropsInternal> & {
+  /*
+   * Called once when the card fields cannot run in this app, or stop while running, with
+   * `unsupported_configuration` and a message saying why. The card fields are native only: there is
+   * no plain fallback in the app's own JavaScript, so in that case the form draws no field and
+   * tokenize() is refused with the same code.
+   */
+  readonly onError?: (error: SafeVaultError) => void;
+};
 export type HyperswitchVaultFormProps = MerchantProps<FormPropsInternal>;
 
 type FieldProps<P> = Omit<P, 'onChange'> & {

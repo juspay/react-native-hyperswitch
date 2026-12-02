@@ -18,8 +18,9 @@ export const FORMS_MODULE = 'HyperswitchVaultForms';
 export const FIELD_VIEW = 'HyperswitchVaultFieldView';
 
 /*
- * The React Native minor versions the bundle has been run on. Outside this range the fields render
- * in plain JavaScript, as they did before there was a native path. Widen it only with a test run.
+ * The React Native minor versions the bundle has been run on. Outside this range there are no card
+ * fields: the card form reports unsupported_configuration (native fields only, no plain fallback in
+ * the merchant's engine). Widen it only with a test run.
  */
 export const TESTED_REACT_NATIVE = { from: 82, to: 88 };
 

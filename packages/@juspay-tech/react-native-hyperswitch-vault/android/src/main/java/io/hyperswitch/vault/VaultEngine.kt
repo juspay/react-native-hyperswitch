@@ -215,8 +215,8 @@ internal class VaultEngine private constructor(private val application: Applicat
     /*
      * The engine, or null when it cannot start in this app. The first call builds the React host
      * and its Hermes runtime. If that throws (a library the app's build left out, for example), the
-     * failure is logged by class name, remembered, and never retried: every form then falls back to
-     * the plain fields instead of crashing the app.
+     * failure is logged by class name, remembered, and never retried: every form then reports that
+     * it did not start (unsupported_configuration in the app's JavaScript) instead of crashing the app.
      */
     fun get(application: Application): VaultEngine? {
       instance?.let { return it }
