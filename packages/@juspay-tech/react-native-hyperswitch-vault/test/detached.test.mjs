@@ -1,9 +1,11 @@
-// The detached card form's two shared pieces that hold no card: its settings and its logger.
-// Runs on the ReScript output (`rescript` first). The form itself needs a React renderer and
-// React Native, so it is exercised where those exist.
+// The detached card form's shared pieces that hold no card: its settings, its logger, and the
+// gate that makes tokenize() wait for the Host to draw new settings. Runs on the ReScript output
+// (`rescript` first). The form itself needs a React renderer and React Native, so it is exercised
+// where those exist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { makeCommitGate } from '../src/commitGate.mjs';
 import { makeSettings } from '../src/detachedSettings.mjs';
 import * as DetachedCardLink from '../src/DetachedCardLink.bs.js';
 
@@ -94,3 +96,90 @@ test('logger: a new logging URL gets a new logger, and two forms never share one
   const other = DetachedCardLink.loggerFor(DetachedCardLink.make(), LOG_URL, 'android');
   assert.notEqual(other, first);
 });
+
+/* A timer the test fires by hand, so no test waits on the clock. */
+const manualTimers = () => {
+  const due = new Map();
+  let next = 0;
+  return {
+    setTimer: (fn) => {
+      next += 1;
+      due.set(next, fn);
+      return next;
+    },
+    clearTimer: (id) => due.delete(id),
+    fireAll: () => {
+      for (const [id, fn] of [...due]) {
+        due.delete(id);
+        fn();
+      }
+    },
+    pending: () => due.size,
+  };
+};
+
+test('gate: after update(), tokenize waits for the Host to draw the new settings, never the old ones', async () => {
+  const settings = makeSettings({ sdkAuthorization: 'old', environment: 'sandbox' });
+  const timers = manualTimers();
+  const gate = makeCommitGate(timers);
+
+  gate.committed(settings.get());
+  assert.equal(gate.isDrawn(settings.get()), true, 'drawn with what is current: run now');
+
+  settings.update({ sdkAuthorization: 'fresh' });
+  assert.equal(gate.isDrawn(settings.get()), false, 'the Host has not drawn the fresh session yet');
+
+  let outcome = null;
+  const waiting = gate.whenDrawn(settings.get).then((value) => {
+    outcome = value;
+  });
+  const before = settings.get();
+  gate.committed({ ...before, sdkAuthorization: 'old' }); // a commit of some other render
+  await Promise.resolve();
+  assert.equal(outcome, null, 'still waiting: that commit was not of the current settings');
+
+  gate.committed(settings.get());
+  await waiting;
+  assert.equal(outcome, 'current');
+  assert.equal(timers.pending(), 0, 'its timer was cleared');
+});
+
+test('gate: the wait follows the newest update, not the one current when tokenize was called', async () => {
+  const settings = makeSettings({ sdkAuthorization: 'a' });
+  const gate = makeCommitGate(manualTimers());
+  gate.committed(settings.get());
+
+  settings.update({ sdkAuthorization: 'b' });
+  const waiting = gate.whenDrawn(settings.get);
+  settings.update({ sdkAuthorization: 'c' });
+  const drawnB = settings.get();
+  gate.committed(makeSettings({ sdkAuthorization: 'b' }).get());
+  gate.committed(drawnB);
+  assert.equal(await waiting, 'current');
+});
+
+test('gate: an unmounted Host ends the wait; with none mounted it ends at once', async () => {
+  const gate = makeCommitGate(manualTimers());
+  assert.equal(await gate.whenDrawn(() => ({})), 'closed', 'no Host was ever mounted');
+
+  const settings = makeSettings({ sdkAuthorization: 'x' });
+  gate.committed(settings.get());
+  settings.update({ sdkAuthorization: 'y' });
+  const waiting = gate.whenDrawn(settings.get);
+  gate.closed();
+  assert.equal(await waiting, 'closed');
+  assert.equal(gate.isDrawn(settings.get()), false);
+});
+
+test('gate: a wait that sees no commit times out instead of hanging', async () => {
+  const timers = manualTimers();
+  const gate = makeCommitGate(timers);
+  const settings = makeSettings({ sdkAuthorization: 'x' });
+  gate.committed(settings.get());
+  settings.update({ sdkAuthorization: 'y' });
+  const waiting = gate.whenDrawn(settings.get);
+  assert.equal(timers.pending(), 1);
+  timers.fireAll();
+  assert.equal(await waiting, 'timeout');
+});
+

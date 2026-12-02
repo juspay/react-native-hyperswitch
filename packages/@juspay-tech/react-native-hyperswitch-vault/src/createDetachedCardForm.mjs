@@ -23,24 +23,32 @@
  * SAME SETTINGS. `config` takes what <CardForm> takes as props, with the same defaults, and
  * `update()` is what a prop change is to a <CardForm>. The settings live in detachedSettings.mjs,
  * apart from the card.
+ *
+ * UPDATE, THEN TOKENIZE. update() changes the settings at once, but the Host reads them when React
+ * next draws it. So tokenize() waits until the Host has drawn the settings that are current when
+ * it is called (commitGate.mjs): update({sdkAuthorization: fresh}) followed by tokenize() uses the
+ * fresh session, never the previous one.
  */
 import * as React from 'react';
 import { make as DetachedCardHostImpl } from './DetachedCardHost.bs.js';
 import { make as DetachedCardFieldImpl } from './DetachedCardField.bs.js';
 import { make as makeLink } from './DetachedCardLink.bs.js';
 import { make as makeStore } from './VaultCardStore.bs.js';
-import { tokenizeIncompleteFieldSet } from './VaultResult.bs.js';
+import { tokenizeFailedWith, tokenizeIncompleteFieldSet } from './VaultResult.bs.js';
+import { makeCommitGate } from './commitGate.mjs';
 import { makeSettings } from './detachedSettings.mjs';
 
 const EVENTS = ['ready', 'change'];
 
 const noHostMessage =
   'The card form has no Host mounted. Render <form.Host /> before calling tokenize().';
+const notDrawnMessage = 'The card form did not apply its new settings in time. Try again.';
 
 export function createDetachedCardForm(config = {}) {
   const store = makeStore();
   const link = makeLink();
   const settings = makeSettings(config);
+  const gate = makeCommitGate();
   const listeners = { ready: new Set(), change: new Set() };
   let latest = null;
 
@@ -58,8 +66,18 @@ export function createDetachedCardForm(config = {}) {
   const useSettings = () =>
     React.useSyncExternalStore(settings.subscribe, settings.get, settings.get);
 
-  const Host = () =>
-    React.createElement(DetachedCardHostImpl, { ...useSettings(), store, link, onReady, onChange });
+  const Host = () => {
+    const current = useSettings();
+    /*
+     * After every commit, record what the Host drew with. A parent's effects run after its child's,
+     * so by now the link already holds the machinery of this very render.
+     */
+    React.useEffect(() => {
+      gate.committed(current);
+    });
+    React.useEffect(() => () => gate.closed(), []);
+    return React.createElement(DetachedCardHostImpl, { ...current, store, link, onReady, onChange });
+  };
   Host.displayName = 'DetachedCardFormHost';
 
   const Field = ({ children }) =>
@@ -69,11 +87,20 @@ export function createDetachedCardForm(config = {}) {
   return {
     Host,
     Field,
-    /* The only route to a token. Refuses, never throws, when no Host is mounted. */
-    tokenize: () =>
-      link.machinery
-        ? link.machinery.tokenize()
-        : Promise.resolve(tokenizeIncompleteFieldSet(noHostMessage)),
+    /*
+     * The only route to a token. Refuses, never throws, when no Host is mounted. Runs with the
+     * settings that are current when it is called: after an update() it waits for the Host to draw
+     * them (never with the previous session), and refuses if that does not happen in time.
+     */
+    tokenize: () => {
+      if (!link.machinery) return Promise.resolve(tokenizeIncompleteFieldSet(noHostMessage));
+      if (gate.isDrawn(settings.get())) return link.machinery.tokenize();
+      return gate.whenDrawn(settings.get).then((outcome) => {
+        if (outcome === 'current' && link.machinery) return link.machinery.tokenize();
+        if (outcome === 'timeout') return tokenizeFailedWith('tokenization_failed', notDrawnMessage);
+        return tokenizeIncompleteFieldSet(noHostMessage);
+      });
+    },
     reset: () => {
       if (link.machinery) link.machinery.reset();
     },
