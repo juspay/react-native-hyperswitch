@@ -162,7 +162,8 @@ static RCTReleaseLevel AppReleaseLevel(void)
  *   - sets the process-wide default colour space.
  * So it is created with the app's release level, the provider and the colour space are put back
  * right after, and any failure (an Objective-C or a C++ exception) is caught, remembered and never
- * retried: React Native's set-up may be half done after one. The forms then use the plain fields.
+ * retried: React Native's set-up may be half done after one. The forms then report that they did not
+ * start (unsupported_configuration in the app's JavaScript).
  */
 - (nullable RCTReactNativeFactory *)factory
 {

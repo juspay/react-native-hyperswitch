@@ -16,17 +16,25 @@ react_native_minor =
 
 # Does this app get the vault's own engine (each card field a native view)? Only when all hold:
 #   - the new architecture is on;
-#   - React Native is 0.82 or newer, which is what the bundle is built for;
-#   - the app did not opt out with HYPERSWITCH_VAULT_NATIVE_FIELDS=0 when running `pod install`.
-# Otherwise the pod compiles a stand-in with no engine and no bundle. The app still builds, and the
-# card fields render in plain JavaScript as before.
+#   - React Native is 0.82 or newer, which is what the bundle is built for.
+# Otherwise the pod compiles a stand-in with no engine and no bundle. The app still builds, but it
+# has NO card fields: the card fields are native only (decided 2026-12-02), so the card form reports
+# unsupported_configuration at run time. `pod install` says so, and why.
+#
+# There is no opt-out any more. HYPERSWITCH_VAULT_NATIVE_FIELDS is no longer read; a `pod install`
+# that still sets it is told so.
 new_architecture   = react_native_minor >= 82 || ENV["RCT_NEW_ARCH_ENABLED"] == "1"
-opted_out          = ENV["HYPERSWITCH_VAULT_NATIVE_FIELDS"] == "0"
-hosts_own_engine   = new_architecture && react_native_minor >= 82 && !opted_out
+hosts_own_engine   = new_architecture && react_native_minor >= 82
 
+if ENV.key?("HYPERSWITCH_VAULT_NATIVE_FIELDS")
+  Pod::UI.warn "[@juspay-tech/react-native-hyperswitch-vault] HYPERSWITCH_VAULT_NATIVE_FIELDS is no longer read: " \
+    "the card fields are native only."
+end
 unless hosts_own_engine
-  Pod::UI.puts "[@juspay-tech/react-native-hyperswitch-vault] card fields: plain JavaScript in this build " \
-    "(new architecture: #{new_architecture}, React Native minor: #{react_native_minor}, opted out: #{opted_out})."
+  Pod::UI.warn "[@juspay-tech/react-native-hyperswitch-vault] The card fields are NOT available in this build " \
+    "(new architecture: #{new_architecture}, React Native minor: #{react_native_minor}). " \
+    "They need the new architecture and React Native 0.82 to 0.88. " \
+    "The card form will report unsupported_configuration and draw no field."
 end
 
 Pod::Spec.new do |s|

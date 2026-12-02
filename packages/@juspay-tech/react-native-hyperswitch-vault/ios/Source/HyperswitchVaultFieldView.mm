@@ -80,7 +80,7 @@ static NSString *StringOf(const std::string &value)
   }
   _surface = [HyperswitchVaultEngine.shared start:HyperswitchVaultFieldRoot props:[self propsOf:settings] owner:self];
   if (_surface == nil) {
-    /* The engine cannot start in this app; the form reports it and falls back to plain fields. */
+    /* The engine cannot start in this app; the form reports it (unsupported_configuration). */
     return;
   }
   _startedFor = identity;

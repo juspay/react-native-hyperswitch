@@ -98,7 +98,7 @@ static NSString *JsonOf(NSDictionary *value)
   /* The hidden root's view is never put on screen. */
   _surface = [HyperswitchVaultEngine.shared start:HyperswitchVaultFormRoot props:[self propsOf:settings] owner:self];
   if (_surface == nil) {
-    /* Before it mounts, so the merchant's side shows the plain fields. */
+    /* Before it mounts, so the merchant's side reports that the form did not start. */
     [self fail:EngineUnavailable];
     return;
   }
