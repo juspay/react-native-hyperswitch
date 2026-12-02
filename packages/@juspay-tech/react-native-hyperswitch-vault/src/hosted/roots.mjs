@@ -130,8 +130,14 @@ export function makeRoots(bridge) {
       };
     }, [form, formId, rootTag]);
 
-    /* A prop update from native. Equal settings change nothing; the card is never touched. */
-    React.useEffect(() => form.update(settings), [form, settings]);
+    /*
+     * A prop update from native. Equal settings change nothing; the card is never touched.
+     * Applied in a LAYOUT effect, while this render commits, not in a passive effect that runs a
+     * moment later: a tokenize command handled in between would otherwise see the previous
+     * settings (and session) as current. Once applied, form.tokenize() waits for the Host to draw
+     * them (commitGate.mjs), so the command uses the new session.
+     */
+    React.useLayoutEffect(() => form.update(settings), [form, settings]);
 
     return duplicate ? null : React.createElement(form.Host);
   }
