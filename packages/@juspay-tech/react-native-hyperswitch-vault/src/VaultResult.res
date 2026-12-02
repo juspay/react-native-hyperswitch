@@ -21,6 +21,29 @@ type safeVaultErrorCode = [
 @genType
 type safeVaultErrorType = [#validation_error | #api_error | #card_error]
 
+/*
+ * Every safeVaultErrorCode and every safeVaultErrorType, as values, for code outside ReScript that must recognise every one of them: the hosted
+ * engine's allow-list (src/hosted/wire.mjs). test/hosted.test.mjs checks this list against the type
+ * genType writes (VaultResult.gen.tsx), so a constructor added to the type and not here fails the tests instead
+ * of being quietly rewritten or dropped at the engine's edge.
+ */
+let safeVaultErrorCodes: array<safeVaultErrorCode> = [
+  #validation_error,
+  #incomplete_field_set,
+  #session_expired,
+  #session_consumed,
+  #tokenization_in_progress,
+  #confirm_in_progress,
+  #tokenization_failed,
+  #invalid_session,
+  #unsupported_configuration,
+  #unknown_outcome,
+  #payment_failed,
+  #forbidden_card_data,
+  #card_not_eligible,
+]
+let safeVaultErrorTypes: array<safeVaultErrorType> = [#validation_error, #api_error, #card_error]
+
 let typeOf = (code: safeVaultErrorCode): safeVaultErrorType =>
   switch code {
   | #validation_error | #incomplete_field_set | #forbidden_card_data => #validation_error

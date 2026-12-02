@@ -28,6 +28,7 @@ import { SETTINGS } from '../detachedSettings.mjs';
 import { attachField, getForm, openForm, subscribe } from './forms.mjs';
 import { ELEMENT_TYPES, FieldEvent, FormEvent, PROTOCOL_VERSION } from './protocol.mjs';
 import { followForm } from './follow.mjs';
+import { readSettings } from './settings.mjs';
 
 const FIELDS = {
   cardNumber: CardNumberField,
@@ -51,24 +52,6 @@ const FIELD_SETTINGS = [
   'cvcIcon',
   'options',
 ];
-
-/*
- * The listed keys of a JSON object, or null when the text is not one. EVERY listed key is present
- * in the result, `undefined` when native did not send it: handed to update(), that returns a
- * setting the merchant removed to its default.
- */
-function readSettings(text, names) {
-  let parsed;
-  try {
-    parsed = typeof text === 'string' && text !== '' ? JSON.parse(text) : {};
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const out = {};
-  for (const name of names) out[name] = parsed[name];
-  return out;
-}
 
 const messageOf = (error) => (error instanceof Error ? error.message : 'The card form failed.');
 
@@ -111,7 +94,7 @@ export function makeRoots(bridge) {
     const [duplicate, setDuplicate] = React.useState(false);
 
     React.useEffect(() => {
-      const close = openForm(formId, form, rootTag);
+      const close = openForm(formId, form);
       if (close === null) {
         setDuplicate(true);
         bridge.emitForm(rootTag, FormEvent.Error, { message: `Card form "${formId}" is already open.` });

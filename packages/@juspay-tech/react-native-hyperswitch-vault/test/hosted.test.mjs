@@ -3,8 +3,11 @@
 // output (`rescript` first). The two React roots are exercised where a renderer exists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-import { encode, payloadOf, tokenizeResult, MAX_TEXT, NOT_PASSED_ON } from '../src/hosted/wire.mjs';
+import { encode, isCommandId, payloadOf, tokenizeResult, MAX_TEXT, NOT_PASSED_ON } from '../src/hosted/wire.mjs';
+import { safeVaultErrorCodes, safeVaultErrorTypes } from '../src/VaultResult.bs.js';
+import { vaultEligibilityStatuses, vaultFieldErrorCodes, vaultSessionStatuses } from '../src/VaultPublicState.bs.js';
 import { attachField, getForm, openForm, subscribe } from '../src/hosted/forms.mjs';
 import { run, startCommands } from '../src/hosted/commands.mjs';
 import { makeBridge } from '../src/hosted/bridge.mjs';
@@ -159,10 +162,9 @@ test('registry: a form is found by its id until exactly its own close runs', () 
   const form = fakeForm();
   let told = 0;
   const stop = subscribe(() => told++);
-  const close = openForm('reg-1', form, 11);
+  const close = openForm('reg-1', form);
   assert.equal(getForm('reg-1').form, form);
-  assert.equal(getForm('reg-1').rootTag, 11);
-  assert.equal(openForm('reg-1', fakeForm(), 12), null, 'a second root cannot take an open id');
+  assert.equal(openForm('reg-1', fakeForm()), null, 'a second root cannot take an open id');
   close();
   assert.equal(getForm('reg-1'), undefined);
   close();
@@ -171,17 +173,17 @@ test('registry: a form is found by its id until exactly its own close runs', () 
 });
 
 test('registry: a late close does not remove a newer form that reuses the id', () => {
-  const closeFirst = openForm('reg-2', fakeForm(), 1);
+  const closeFirst = openForm('reg-2', fakeForm());
   closeFirst();
   const second = fakeForm();
-  const closeSecond = openForm('reg-2', second, 2);
+  const closeSecond = openForm('reg-2', second);
   closeFirst();
   assert.equal(getForm('reg-2').form, second);
   closeSecond();
 });
 
 test('registry: a field is reachable while mounted, and a stale detach does not remove its successor', () => {
-  const close = openForm('reg-3', fakeForm(), 1);
+  const close = openForm('reg-3', fakeForm());
   const first = () => 'first';
   const second = () => 'second';
   const detachFirst = attachField('reg-3', 'cardCvc', first);
@@ -196,7 +198,7 @@ test('registry: a field is reachable while mounted, and a stale detach does not 
 
 test('commands: tokenize runs on the form; with no form it is the vault\'s own refusal', async () => {
   const form = fakeForm();
-  const close = openForm('cmd-1', form, 1);
+  const close = openForm('cmd-1', form);
   assert.deepEqual(await run({ formId: 'cmd-1', name: 'tokenize' }, getForm), { ok: true, result: { status: 'success', token: 'tok_123' } });
   close();
   const refused = await run({ formId: 'cmd-1', name: 'tokenize' }, getForm);
@@ -207,7 +209,7 @@ test('commands: tokenize runs on the form; with no form it is the vault\'s own r
 
 test('commands: reset and focus go to the form; blur and clear go to the mounted field', async () => {
   const form = fakeForm();
-  const close = openForm('cmd-2', form, 1);
+  const close = openForm('cmd-2', form);
   const field = { calls: [], blur() { this.calls.push('blur'); }, clear() { this.calls.push('clear'); } };
   attachField('cmd-2', 'cardNumber', () => field);
   assert.deepEqual(await run({ formId: 'cmd-2', name: 'reset' }, getForm), { ok: true });
@@ -234,10 +236,10 @@ const fakeNative = () => {
 };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-test('commands: every command is answered exactly once, to the form\'s root', async () => {
+test('commands: every command is answered exactly once, to the root the command names', async () => {
   const native = fakeNative();
   const stop = startCommands(makeBridge(native), getForm);
-  const close = openForm('cmd-3', fakeForm(), 7);
+  const close = openForm('cmd-3', fakeForm());
 
   native.listener({ rootTag: 7, formId: 'cmd-3', commandId: 'a', name: 'tokenize' });
   native.listener({ rootTag: 7, formId: 'cmd-3', commandId: 'a', name: 'tokenize' });
@@ -361,3 +363,94 @@ test('bridge: only what the allow-list encodes reaches native code', () => {
   bridge.emitForm(undefined, FormEvent.Mounted, {});
   assert.deepEqual(native.sent, [{ to: 'field', rootTag: 3, eventName: FieldEvent.Change, payload: { elementType: 'cardNumber', empty: false } }]);
 });
+
+// ---- review fixes (2026-12-02) ----
+
+/* The members of a string union in a file genType wrote, e.g. `export type x = "a" | "b";`. */
+const unionMembers = (file, name) => {
+  const text = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const match = text.match(new RegExp(`export type ${name} =([^;]+);`));
+  assert.ok(match, `${name} in ${file}`);
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+};
+
+test('wire: each code list is the ReScript type itself, so a code the vault adds is never rewritten', () => {
+  assert.deepEqual([...safeVaultErrorCodes].sort(), unionMembers('VaultResult.gen.tsx', 'safeVaultErrorCode'));
+  assert.deepEqual([...safeVaultErrorTypes].sort(), unionMembers('VaultResult.gen.tsx', 'safeVaultErrorType'));
+  assert.deepEqual([...vaultFieldErrorCodes].sort(), unionMembers('VaultPublicState.gen.tsx', 'vaultFieldErrorCode'));
+  assert.deepEqual([...vaultEligibilityStatuses].sort(), unionMembers('VaultPublicState.gen.tsx', 'vaultEligibilityStatus'));
+  assert.deepEqual([...vaultSessionStatuses].sort(), unionMembers('VaultPublicState.gen.tsx', 'vaultSessionStatus'));
+  for (const code of safeVaultErrorCodes) {
+    const passed = tokenizeResult({ status: 'error', error: { code, message: 'x', type: 'api_error' } });
+    assert.equal(passed.error.code, code, `${code} passes as it is`);
+  }
+});
+
+test('wire: a success whose card lacks a required field keeps the token and leaves the card out', () => {
+  const masked = tokenizeResult({
+    status: 'success',
+    token: 'tok_123',
+    card: { bin: '42424242', last4: '4242', brand: 'Visa', expiryMonth: '12', expiryYear: '**30' },
+  });
+  assert.deepEqual(masked, { status: 'success', token: 'tok_123' }, 'no card without expiryYear');
+  for (const key of ['last4', 'expiryMonth', 'expiryYear']) {
+    const card = { last4: '4242', expiryMonth: '12', expiryYear: '2030' };
+    delete card[key];
+    assert.equal(tokenizeResult({ status: 'success', token: 'tok_123', card }).card, undefined, `no card without ${key}`);
+  }
+  const whole = tokenizeResult({
+    status: 'success',
+    token: 'tok_123',
+    card: { last4: '4242', expiryMonth: '12', expiryYear: '2030', brand: 'Visa 4242' },
+  });
+  assert.deepEqual(whole.card, { last4: '4242', expiryMonth: '12', expiryYear: '2030' }, 'an optional key may still be dropped');
+});
+
+test('commands: a tokenize that carries settings applies them before it tokenizes', async () => {
+  const order = [];
+  const form = fakeForm({
+    update(settings) { order.push(['update', settings.sdkAuthorization]); },
+    tokenize() { order.push(['tokenize']); return Promise.resolve({ status: 'success', token: 'tok_123' }); },
+  });
+  const close = openForm('cmd-settings', form);
+  const answer = await run(
+    { formId: 'cmd-settings', name: 'tokenize', settings: JSON.stringify({ sdkAuthorization: 'fresh' }) },
+    getForm
+  );
+  assert.equal(answer.ok, true);
+  assert.deepEqual(order, [['update', 'fresh'], ['tokenize']]);
+
+  /* Settings that cannot be read, or are not text, refuse: never a tokenize with other settings. */
+  order.length = 0;
+  for (const settings of ['{not json', '[1,2]', { sdkAuthorization: 'fresh' }, 42]) {
+    const refused = await run({ formId: 'cmd-settings', name: 'tokenize', settings }, getForm);
+    assert.deepEqual(refused, { ok: false, message: "The card form's settings could not be read." });
+  }
+  assert.deepEqual(order, [], 'neither update nor tokenize ran');
+
+  /* Without settings, as before. */
+  assert.equal((await run({ formId: 'cmd-settings', name: 'tokenize' }, getForm)).ok, true);
+  assert.deepEqual(order, [['tokenize']]);
+  close();
+});
+
+test('commands: a command whose answer could not reach its caller is not run', async () => {
+  const native = fakeNative();
+  const stop = startCommands(makeBridge(native), getForm);
+  const form = fakeForm();
+  const close = openForm('cmd-unanswerable', form);
+
+  native.listener({ rootTag: 7, formId: 'cmd-unanswerable', commandId: 'cmd:1', name: 'tokenize' });
+  native.listener({ rootTag: 7, formId: 'cmd-unanswerable', commandId: 'x'.repeat(65), name: 'tokenize' });
+  native.listener({ rootTag: '7', formId: 'cmd-unanswerable', commandId: 'ok-id', name: 'tokenize' });
+  native.listener({ formId: 'cmd-unanswerable', commandId: 'ok-id-2', name: 'tokenize' });
+  await settled();
+  assert.deepEqual(form.calls, [], 'no tokenize ran');
+  assert.equal(native.sent.length, 0, 'and nothing was sent');
+
+  assert.equal(isCommandId('cmd:1'), false);
+  assert.equal(isCommandId('3f2b9c1e-6a4d-4e7b-9c2a-1b2c3d4e5f60'), true, 'the UUIDs native sends pass');
+  close();
+  stop();
+});
+

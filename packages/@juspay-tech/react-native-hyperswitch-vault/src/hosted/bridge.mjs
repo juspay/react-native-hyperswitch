@@ -19,7 +19,10 @@ export function makeBridge(native) {
   return {
     emitForm: send('emitFormEvent'),
     emitField: send('emitFieldEvent'),
-    /* Native sends {rootTag, formId, commandId, name, elementType?}. Returns the unsubscribe function. */
+    /*
+     * Native sends {rootTag, formId, commandId, name, elementType?, settings?} (settings: a tokenize's
+     * current form settings, commands.mjs). Returns the unsubscribe function.
+     */
     onCommand(listener) {
       const subscription = native?.onCommand?.(listener);
       return () => subscription?.remove?.();

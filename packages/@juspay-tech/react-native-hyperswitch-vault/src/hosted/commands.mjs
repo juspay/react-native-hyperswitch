@@ -2,15 +2,28 @@
  * Commands from native code: tokenize and reset for a form; focus, blur and clear for one field.
  *
  * ONE ANSWER PER COMMAND. Whatever happens (no such form, no such field, an exception, a command
- * delivered twice), exactly one VAULT_COMMAND_RESULT goes back for a commandId, to the form's root.
- * The caller on the other side is a promise that must settle.
+ * delivered twice), exactly one VAULT_COMMAND_RESULT goes back for a commandId, to the root the
+ * command names (`rootTag`: native sends its form root's). The caller on the other side is a
+ * promise that must settle. A command whose answer could not reach it (an id or a root the
+ * allow-list would not pass, wire.mjs) is not run at all.
+ *
+ * A TOKENIZE CAN CARRY THE FORM'S SETTINGS (`settings`, the same text as the form root's props).
+ * Native sends a props update and a command one after the other, but React draws new props in a
+ * later task, so the command could run first, with the previous settings and session. With
+ * `settings` on the command, run() applies them first; the form's tokenize() then waits until its
+ * Host has drawn them (createDetachedCardForm, commitGate.mjs).
  */
 import {
   tokenizeFailedWith,
   tokenizeIncompleteFieldSet,
   unknownOutcomeMessage,
 } from '../VaultResult.bs.js';
+import { SETTINGS } from '../detachedSettings.mjs';
 import { COMMANDS, FIELD_COMMANDS, FormEvent } from './protocol.mjs';
+import { readSettings } from './settings.mjs';
+import { isCommandId } from './wire.mjs';
+
+const unreadableSettings = "The card form's settings could not be read.";
 
 const messageOf = (error) => (error instanceof Error ? error.message : 'The command failed.');
 
@@ -27,6 +40,13 @@ export async function run(command, getForm) {
   if (command.name === 'tokenize') {
     if (!entry) {
       return { ok: true, result: tokenizeIncompleteFieldSet(`No card form "${command.formId}" is open.`) };
+    }
+    if (command.settings !== undefined) {
+      /* Text only: anything else would read as "nothing set" and reset every setting, the session too. */
+      const settings = typeof command.settings === 'string' ? readSettings(command.settings, SETTINGS) : null;
+      /* Never tokenize with settings other than the ones native says are current. */
+      if (settings === null) return { ok: false, message: unreadableSettings };
+      entry.form.update(settings);
     }
     try {
       return { ok: true, result: await entry.form.tokenize() };
@@ -75,7 +95,9 @@ export function startCommands(bridge, getForm) {
     });
 
   return bridge.onCommand((command) => {
-    if (!command || typeof command.commandId !== 'string' || seen.has(command.commandId)) return;
+    /* Only a command whose answer can reach its caller runs (see the top of this file). */
+    if (!command || !isCommandId(command.commandId) || typeof command.rootTag !== 'number') return;
+    if (seen.has(command.commandId)) return;
     seen.add(command.commandId);
     if (seen.size > REMEMBERED) seen.delete(seen.values().next().value);
 

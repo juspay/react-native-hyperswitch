@@ -24,9 +24,9 @@ export const getForm = (formId) => forms.get(formId);
  * Registers `form` (a detached card form) under formId. Returns the function that closes exactly
  * this registration, or null when the id is already open: two hidden roots must never share a form.
  */
-export function openForm(formId, form, rootTag) {
+export function openForm(formId, form) {
   if (forms.has(formId)) return null;
-  const entry = { formId, form, rootTag, fields: new Map() };
+  const entry = { formId, form, fields: new Map() };
   forms.set(formId, entry);
   tell();
   return () => {

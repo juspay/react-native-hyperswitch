@@ -12,6 +12,12 @@
  * blanked by the logger's own redactDigits and is cut to MAX_TEXT.
  */
 import { redactDigits } from '../VaultLogger.bs.js';
+import { safeVaultErrorCodes, safeVaultErrorTypes } from '../VaultResult.bs.js';
+import {
+  vaultEligibilityStatuses,
+  vaultFieldErrorCodes,
+  vaultSessionStatuses,
+} from '../VaultPublicState.bs.js';
 import { COMMANDS, ELEMENT_TYPES, FieldEvent, FormEvent } from './protocol.mjs';
 
 export const MAX_TEXT = 512;
@@ -54,32 +60,16 @@ function pick(source, rules) {
 
 /* ---- the public shapes ---- */
 
-const FIELD_ERROR_CODES = [
-  'required',
-  'invalid_card_number',
-  'invalid_expiry',
-  'invalid_cvc',
-  'unsupported_network',
-];
-const ELIGIBILITY = ['unknown', 'pending', 'allowed', 'denied'];
-const SESSION_STATUS = ['valid', 'invalid', 'absent', 'expired', 'consumed'];
-/* The whole public union (VaultResult.safeVaultErrorCode), so no code the vault adds is rewritten. */
-const ERROR_CODES = [
-  'validation_error',
-  'incomplete_field_set',
-  'session_expired',
-  'session_consumed',
-  'tokenization_in_progress',
-  'confirm_in_progress',
-  'tokenization_failed',
-  'invalid_session',
-  'unsupported_configuration',
-  'unknown_outcome',
-  'payment_failed',
-  'forbidden_card_data',
-  'card_not_eligible',
-];
-const ERROR_TYPES = ['validation_error', 'api_error', 'card_error'];
+/*
+ * Each list comes from the ReScript module that owns its type (VaultPublicState, VaultResult), and
+ * test/hosted.test.mjs checks it against the type itself: a code the vault adds passes here as it
+ * is, never rewritten to tokenization_failed.
+ */
+const FIELD_ERROR_CODES = vaultFieldErrorCodes;
+const ELIGIBILITY = vaultEligibilityStatuses;
+const SESSION_STATUS = vaultSessionStatuses;
+const ERROR_CODES = safeVaultErrorCodes;
+const ERROR_TYPES = safeVaultErrorTypes;
 
 const elementType = oneOf(ELEMENT_TYPES);
 
@@ -136,6 +126,7 @@ const FORM_CHANGE = {
 };
 
 /* VaultTokenizedCard. */
+const REQUIRED_CARD_KEYS = ['last4', 'expiryMonth', 'expiryYear'];
 const TOKENIZED_CARD = {
   bin: digits(8),
   last4: digits(4),
@@ -165,7 +156,15 @@ export function tokenizeResult(result) {
       return { status: 'error', error: errorOf({ code: 'unknown_outcome', message: NOT_PASSED_ON }) };
     }
     const out = { status: 'success', token: result.token };
-    if (isRecord(result.card)) out.card = pick(result.card, TOKENIZED_CARD);
+    if (isRecord(result.card)) {
+      /*
+       * VaultTokenizedCard requires last4, expiryMonth and expiryYear. A card that lost one of them
+       * to its rule is left out whole (`card` is optional): a present card always has the shape the
+       * type promises, and the token, the result that matters, stands.
+       */
+      const card = pick(result.card, TOKENIZED_CARD);
+      if (REQUIRED_CARD_KEYS.every((key) => typeof card[key] === 'string')) out.card = card;
+    }
     return out;
   }
   const status = isRecord(result) && result.status === 'validation_error' ? 'validation_error' : 'error';
@@ -182,8 +181,12 @@ function errorOf(error, status = 'error') {
   };
 }
 
-const commandId = (value) =>
-  typeof value === 'string' && /^[\w-]{1,64}$/.test(value) ? value : LEAVE_OUT;
+/*
+ * The ids a command's answer can carry. commands.mjs runs no command whose id fails this, since its
+ * answer could never reach the caller.
+ */
+export const isCommandId = (value) => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
+const commandId = (value) => (isCommandId(value) ? value : LEAVE_OUT);
 const height = (value) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10000
     ? Math.ceil(value)

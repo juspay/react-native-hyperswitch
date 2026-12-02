@@ -16,9 +16,6 @@ export const NATIVE_MODULE = 'HyperswitchVaultHosted';
 export const FORM_ROOT = 'HyperswitchVaultForm';
 export const FIELD_ROOT = 'HyperswitchVaultField';
 
-/* Set by the entry file, so the vault's own components know they are already inside an SDK engine. */
-export const SDK_ENGINE_FLAG = '__HYPERSWITCH_SDK_ENGINE__';
-
 export const ELEMENT_TYPES = ['cardNumber', 'cardExpiry', 'cardCvc', 'cardholderName'];
 
 export const FormEvent = {
