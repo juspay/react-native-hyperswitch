@@ -5,8 +5,8 @@ Written by `bundle/build.mjs`. Do not edit by hand: rebuild instead.
 | | |
 |---|---|
 | Vault version | 1.0.5 |
-| Vault source | commit `7d8784d47a6b12fcf0d81eb5ab9ed95350cd9a78` |
-| Hosted JavaScript before bundling | `bundle/build/vault-fields.js`, 358327 bytes, sha1 `a2118a94549e6d6687e019897711994caec05ccd` |
+| Vault source | commit `0aaadd29168517ec7a8262a4c7b2eec5732da22b` |
+| Hosted JavaScript before bundling | `bundle/build/vault-fields.js`, 359622 bytes, sha1 `fccab80637f111c684ea6a54eab411014933e452` |
 | react-native | 0.86.0 |
 | react | 19.2.3 |
 | react-native-svg | 15.15.5 |
@@ -17,8 +17,8 @@ Written by `bundle/build.mjs`. Do not edit by hand: rebuild instead.
 
 | Platform | File | Bytes | sha1 |
 |---|---|---|---|
-| android | `android/src/main/assets/hyperswitch-vault-fields.bundle` | 1179961 | `ce0d3c8ae4b203377da5a689ff3ef76af2de577d` |
-| ios | `ios/Resources/hyperswitch-vault-fields.bundle` | 1174612 | `87734733477ba6f2cd8a01e6564cd6cd6287419b` |
+| android | `android/src/main/assets/hyperswitch-vault-fields.bundle` | 1180266 | `bc5c5f70c47b9a8bc9459fdeabd647b527d0f659` |
+| ios | `ios/Resources/hyperswitch-vault-fields.bundle` | 1174917 | `0b671570320fd4bbed6659099eb0fbd3b5c6bb08` |
 
 The bundle carries the JavaScript of the react-native, react-native-svg and scan-card versions above.
 It runs in the app's own native React Native, react-native-svg and scan-card (when the app has it),
