@@ -13,6 +13,15 @@
  *     const result = await form.tokenize();
  *     form.update({appearance});                       // every root re-renders; the card is kept
  *
+ * ONE HOST PER FORM. Render `form.Host` exactly once for each form. Every Host points the form at
+ * its own tokenizer, with its own guard against a second submit, and the first Host to unmount
+ * clears the card under any other, so two Hosts of one form would give one card two tokenizers.
+ * Create one form for each Host.
+ *
+ * UNMOUNTING THE HOST ENDS THE FORM. The card is cleared, tokenize() refuses (no Host mounted), no
+ * final `change` is sent, and getState() returns null until a Host is mounted again and the form
+ * emits.
+ *
  * WHERE THE CARD LIVES. In one VaultCardStore, created here and shared by the Host and every Field.
  * The handle below never exposes it: no store, no card values, only the card-free snapshot the
  * `change` event already carries. Unmounting the Host clears the store and makes tokenize() refuse.
@@ -75,7 +84,14 @@ export function createDetachedCardForm(config = {}) {
     React.useEffect(() => {
       gate.committed(current);
     });
-    React.useEffect(() => () => gate.closed(), []);
+    React.useEffect(
+      () => () => {
+        gate.closed();
+        /* The form has ended: no snapshot of a card that is gone. */
+        latest = null;
+      },
+      []
+    );
     return React.createElement(DetachedCardHostImpl, { ...current, store, link, onReady, onChange });
   };
   Host.displayName = 'DetachedCardFormHost';
