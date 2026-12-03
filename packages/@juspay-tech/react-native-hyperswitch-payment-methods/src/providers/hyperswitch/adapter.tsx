@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { fieldChange } from '../../core/fieldChange';
@@ -74,6 +74,30 @@ const Host: ProviderAdapter['Host'] = ({
   const data = vaultData as HyperswitchVaultData;
   const formRef = useRef<any>(null);
 
+  /*
+   * The vault's card fields are native only: where they cannot run (an app built without them, an
+   * over-the-air update onto an older build, a form that stops), the vault's CardForm draws no field
+   * and calls onError with unsupported_configuration. That error goes on to the merchant, and the
+   * form is never reported ready: its ref exists, but there is nothing to collect. The vault's form
+   * is a child, so its error arrives before this component's first effect decides "ready".
+   */
+  const refused = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const onVaultError = useCallback((error: any) => {
+    refused.current = true;
+    const failure = new Error(
+      typeof error?.message === 'string' && error.message !== ''
+        ? error.message
+        : 'The Hyperswitch vault card form cannot run in this app.'
+    ) as Error & { code?: string };
+    failure.code =
+      typeof error?.code === 'string'
+        ? error.code
+        : 'unsupported_configuration';
+    onErrorRef.current(failure);
+  }, []);
+
   const session = useContext(SessionContext);
   const form = useContext(FormContext);
   const locale = session?.locale ?? undefined;
@@ -111,6 +135,8 @@ const Host: ProviderAdapter['Host'] = ({
   // );
 
   useEffect(() => {
+    /* The vault said it cannot run here: its error already went out, so no "ready". */
+    if (refused.current) return;
     if (formRef.current) onReady(formRef.current);
     else onError(new Error('The Hyperswitch vault form did not mount.'));
   }, [onReady, onError]);
@@ -118,6 +144,7 @@ const Host: ProviderAdapter['Host'] = ({
   return (
     <VaultCardForm
       ref={formRef}
+      onError={onVaultError}
       // session={vaultSession}
       vaultDetails={{
         vaultType: 'hyperswitch',
