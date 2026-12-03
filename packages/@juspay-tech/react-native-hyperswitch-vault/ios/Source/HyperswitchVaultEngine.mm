@@ -194,11 +194,32 @@ static RCTReleaseLevel AppReleaseLevel(void)
                                       props:(NSDictionary *)props
                                       owner:(id<HyperswitchVaultEventTarget>)owner
 {
-  RCTReactNativeFactory *factory = [self factory];
+  RCTReactNativeFactory *factory = _unavailable ? nil : [self factory];
   if (factory == nil) {
     return nil;
   }
-  UIView *rootView = [factory.rootViewFactory viewWithModuleName:rootName initialProperties:props];
+  /*
+   * The first root also creates the engine's runtime, and that can raise outside the factory's own
+   * set-up above: React Native's default delegate raises in createJSRuntimeFactory when the app uses
+   * third-party JavaScriptCore (the podspec builds the stand-in for such apps; this is the second
+   * line of defence). As there, the failure is caught, remembered and never retried, and the form
+   * reports that it did not start (unsupported_configuration in the app's JavaScript) instead of
+   * ending the app.
+   */
+  UIView *rootView = nil;
+  @try {
+    try {
+      rootView = [factory.rootViewFactory viewWithModuleName:rootName initialProperties:props];
+    } catch (...) {
+      rootView = nil;
+    }
+  } @catch (NSException *exception) {
+    rootView = nil;
+  }
+  if (rootView == nil) {
+    _unavailable = YES;
+    return nil;
+  }
   rootView.backgroundColor = UIColor.clearColor;
 
   HyperswitchVaultSurface *surface = [HyperswitchVaultSurface new];
