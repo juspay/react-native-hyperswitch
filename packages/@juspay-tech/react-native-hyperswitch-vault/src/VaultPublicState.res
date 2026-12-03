@@ -45,6 +45,20 @@ type vaultFieldErrorCode = [
   | #unsupported_network
 ]
 
+/*
+ * Every vaultFieldErrorCode, vaultEligibilityStatus and vaultSessionStatus, as values, for code outside ReScript that must recognise every one of them: the hosted
+ * engine's allow-list (src/hosted/wire.mjs). test/hosted.test.mjs checks this list against the type
+ * genType writes (VaultPublicState.gen.tsx), so a constructor added to the type and not here fails the tests instead
+ * of being quietly rewritten or dropped at the engine's edge.
+ */
+let vaultFieldErrorCodes: array<vaultFieldErrorCode> = [
+  #required,
+  #invalid_card_number,
+  #invalid_expiry,
+  #invalid_cvc,
+  #unsupported_network,
+]
+
 @genType
 type vaultFieldError = {
   code: vaultFieldErrorCode,
@@ -53,6 +67,7 @@ type vaultFieldError = {
 
 @genType
 type vaultEligibilityStatus = [#unknown | #pending | #allowed | #denied]
+let vaultEligibilityStatuses: array<vaultEligibilityStatus> = [#unknown, #pending, #allowed, #denied]
 
 @genType
 type fieldEvent = {elementType: elementType}
@@ -77,6 +92,7 @@ type fieldChange = {
 
 @genType
 type vaultSessionStatus = [#valid | #invalid | #absent | #expired | #consumed]
+let vaultSessionStatuses: array<vaultSessionStatus> = [#valid, #invalid, #absent, #expired, #consumed]
 
 @genType
 type vaultFormFields = {
