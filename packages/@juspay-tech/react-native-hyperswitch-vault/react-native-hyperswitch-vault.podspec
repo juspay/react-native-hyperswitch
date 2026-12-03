@@ -16,7 +16,10 @@ react_native_minor =
 
 # Does this app get the vault's own engine (each card field a native view)? Only when all hold:
 #   - the new architecture is on;
-#   - React Native is 0.82 or newer, which is what the bundle is built for.
+#   - React Native is 0.82 or newer, which is what the bundle is built for;
+#   - the app runs Hermes, React Native's default. With third-party JavaScriptCore
+#     (USE_THIRD_PARTY_JSC=1, React Native's own flag) the vault's engine has no runtime: React
+#     Native's default delegate raises in createJSRuntimeFactory, which would end the app.
 # Otherwise the pod compiles a stand-in with no engine and no bundle. The app still builds, but it
 # has NO card fields: the card fields are native only (decided 2026-12-02), so the card form reports
 # unsupported_configuration at run time. `pod install` says so, and why.
@@ -24,7 +27,8 @@ react_native_minor =
 # There is no opt-out any more. HYPERSWITCH_VAULT_NATIVE_FIELDS is no longer read; a `pod install`
 # that still sets it is told so.
 new_architecture   = react_native_minor >= 82 || ENV["RCT_NEW_ARCH_ENABLED"] == "1"
-hosts_own_engine   = new_architecture && react_native_minor >= 82
+third_party_jsc    = ENV["USE_THIRD_PARTY_JSC"] == "1"
+hosts_own_engine   = new_architecture && react_native_minor >= 82 && !third_party_jsc
 
 if ENV.key?("HYPERSWITCH_VAULT_NATIVE_FIELDS")
   Pod::UI.warn "[@juspay-tech/react-native-hyperswitch-vault] HYPERSWITCH_VAULT_NATIVE_FIELDS is no longer read: " \
@@ -32,8 +36,9 @@ if ENV.key?("HYPERSWITCH_VAULT_NATIVE_FIELDS")
 end
 unless hosts_own_engine
   Pod::UI.warn "[@juspay-tech/react-native-hyperswitch-vault] The card fields are NOT available in this build " \
-    "(new architecture: #{new_architecture}, React Native minor: #{react_native_minor}). " \
-    "They need the new architecture and React Native 0.82 to 0.88. " \
+    "(new architecture: #{new_architecture}, React Native minor: #{react_native_minor}, " \
+    "third-party JavaScriptCore: #{third_party_jsc}). " \
+    "They need the new architecture, Hermes and React Native 0.82 to 0.88. " \
     "The card form will report unsupported_configuration and draw no field."
 end
 

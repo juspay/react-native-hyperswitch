@@ -20,6 +20,7 @@ static NSString *const NotOpen = @"The card form is not open.";
 static NSString *const Closed = @"The card form was closed.";
 static NSString *const Unreachable = @"The card form cannot be reached.";
 static NSString *const NoAnswer = @"The card form did not answer.";
+static NSString *const SettingsChanged = @"The card form's settings changed before the save could run.";
 
 typedef NS_ENUM(NSInteger, Phase) { PhaseOpening, PhaseOpen, PhaseFailed };
 
@@ -53,6 +54,13 @@ static NSString *JsonOf(NSDictionary *value)
   NSString *_failure;
   BOOL _closed;
 
+  /*
+   * The form's settings as last sent by the merchant's side (JSON text). A tokenize command carries
+   * them: React in the vault's engine draws a props update in a later task, so a command sent right
+   * after one could otherwise run with the previous settings and session (hosted/commands.mjs).
+   */
+  NSString *_settings;
+
   /* Commands that arrived before the form's root was up. Run, in order, once it is up or has failed. */
   NSMutableArray<dispatch_block_t> *_whenSettled;
   NSMutableDictionary<NSString *, HyperswitchVaultReply> *_pending;
@@ -77,6 +85,12 @@ static NSString *JsonOf(NSDictionary *value)
                    : JsonOf(@{@"ok" : @NO, @"message" : message});
 }
 
+/* A queued save refused, unsent, because the form's settings changed while it waited. */
++ (NSString *)settingsChanged
+{
+  return JsonOf(@{@"ok" : @NO, @"message" : SettingsChanged, @"settingsChanged" : @YES});
+}
+
 - (instancetype)initWithFormId:(NSString *)formId emit:(HyperswitchVaultEmit)emit
 {
   if (self = [super init]) {
@@ -91,6 +105,7 @@ static NSString *JsonOf(NSDictionary *value)
 
 - (void)open:(NSString *)settings
 {
+  _settings = [settings copy];
   if (![HyperswitchVaultEngine isBundled]) {
     [self fail:NotBundled];
     return;
@@ -115,11 +130,20 @@ static NSString *JsonOf(NSDictionary *value)
 
 - (void)update:(NSString *)settings
 {
+  _settings = [settings copy];
   [_surface update:[self propsOf:settings]];
 }
 
 - (void)command:(NSString *)name elementType:(NSString *)elementType reply:(HyperswitchVaultReply)reply
 {
+  /*
+   * A save runs with the settings it was accepted with. One queued while the form starts can wait
+   * up to the open timeout; if the merchant's side sent new settings meanwhile (a new session,
+   * say), the save belonged to the checkout that was replaced, so it is refused, unsent, rather
+   * than run with settings the payer did not save with. Updates and commands both run on the main
+   * queue, in the order the merchant's side made them.
+   */
+  NSString *acceptedWith = _settings ?: @"";
   __weak HyperswitchVaultForm *weakSelf = self;
   [self whenFormSettles:^{
     HyperswitchVaultForm *form = weakSelf;
@@ -129,6 +153,10 @@ static NSString *JsonOf(NSDictionary *value)
     }
     if (form->_phase == PhaseFailed || form->_surface == nil) {
       reply([HyperswitchVaultForm refusal:form->_failure ?: NotOpen]);
+      return;
+    }
+    if ([name isEqualToString:@"tokenize"] && ![acceptedWith isEqualToString:form->_settings ?: @""]) {
+      reply([HyperswitchVaultForm settingsChanged]);
       return;
     }
     NSString *commandId = NSUUID.UUID.UUIDString;
@@ -145,6 +173,9 @@ static NSString *JsonOf(NSDictionary *value)
     } mutableCopy];
     if (elementType.length > 0) {
       command[@"elementType"] = elementType;
+    }
+    if ([name isEqualToString:@"tokenize"]) {
+      command[@"settings"] = acceptedWith;
     }
     if (![HyperswitchVaultEngine.shared send:command]) {
       [form answer:commandId result:[HyperswitchVaultForm refusal:Unreachable]];
