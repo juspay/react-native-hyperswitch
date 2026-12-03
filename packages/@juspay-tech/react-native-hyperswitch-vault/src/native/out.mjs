@@ -10,6 +10,11 @@ import { SETTINGS } from '../detachedSettings.mjs';
 import { FIELD_SETTINGS } from '../hosted/protocol.mjs';
 import { tokenizationFailedMessage, tokenizeFailedWith, unknownOutcomeMessage } from '../VaultResult.bs.js';
 
+/* A save native refused because the form's settings changed while it waited (tokenizeResultOf): the
+   same situation, and words, as a save the hosted form refuses for it (commitGate.mjs). */
+export { settingsChangedMessage } from '../commitGate.mjs';
+import { settingsChangedMessage } from '../commitGate.mjs';
+
 /* undefined is dropped by JSON.stringify, which is what "not given" should be on the other side. */
 const pick = (source, names) => {
   const out = {};
@@ -129,14 +134,29 @@ export function read(text) {
  *   - `delivered`: the command HAD reached the vault's engine (it timed out, the form closed, the
  *     engine stopped). The card may already be saved, so this is an unknown outcome, the answer the
  *     plain <CardForm> gives when its request is cut off. Never "failed".
- *   - otherwise the command never ran, and it is an ordinary refusal.
+ *   - `settingsChanged`: native refused, without sending, a save it had queued while the form was
+ *     starting, because the form's settings (its session among them) changed before the save could
+ *     run (VaultForm.command). Nothing was sent; the merchant can save again.
+ *   - native's own refusal (no `commandId`: only the bundle's answers carry one): the command never
+ *     reached the vault's engine (the form did not start or is not open, the engine was
+ *     unreachable). Nothing was sent, and this is the configuration error the form's onError
+ *     reports too, so the same failure gives the merchant one answer: unsupported_configuration,
+ *     with `refusedReason`, the reason the form itself reports, so the code and the message agree
+ *     with onError and with every later save (native's own wording is never shown).
+ *   - otherwise (the bundle's own refusal, or an answer that cannot be read) an ordinary refusal.
  * Either way the caller of tokenize() gets a result and never an exception.
  */
-export function tokenizeResultOf(text) {
+export function tokenizeResultOf(text, refusedReason) {
   const answer = read(text);
   if (answer.ok === true && typeof answer.result === 'object' && answer.result !== null) return answer.result;
   if (answer.delivered === true) return tokenizeFailedWith('unknown_outcome', unknownOutcomeMessage);
+  if (answer.ok === false && answer.settingsChanged === true) {
+    return tokenizeFailedWith('tokenization_failed', settingsChangedMessage);
+  }
   const message =
     typeof answer.message === 'string' && answer.message !== '' ? answer.message : tokenizationFailedMessage;
+  if (answer.ok === false && answer.commandId === undefined) {
+    return tokenizeFailedWith('unsupported_configuration', refusedReason ?? message);
+  }
   return tokenizeFailedWith('tokenization_failed', message);
 }

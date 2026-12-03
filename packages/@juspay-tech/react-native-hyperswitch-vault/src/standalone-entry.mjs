@@ -21,9 +21,9 @@ import {
   CardExpiryField as CardExpiryFieldChooser,
   CardCVCField as CardCVCFieldChooser,
   CardholderNameField as CardholderNameFieldChooser,
+  createDetachedCardForm as createDetachedCardFormChooser,
 } from './native/choosers.mjs';
 import { createCardForm as createCardFormImpl } from './createCardForm.mjs';
-import { createDetachedCardForm as createDetachedCardFormImpl } from './createDetachedCardForm.mjs';
 
 /*
  * The form and its fields run on the native path only (each field a native view whose content runs
@@ -47,7 +47,9 @@ export const HyperswitchVaultForm = HyperswitchVaultFormImpl;
 export const createCardForm = createCardFormImpl;
 
 /*
- * A card form whose fields each sit in a React root of their own (one native view per field).
- * Exported from the root only: no subpath, so every React Native version's Metro resolves it.
+ * A card form whose fields each sit in a React root of their own (one native view per field), for an
+ * SDK's own engine. In an app's own JavaScript it refuses (native fields only: its fields would be
+ * plain inputs there); see ./native/choosers.mjs. Exported from the root only: no subpath, so every
+ * React Native version's Metro resolves it.
  */
-export const createDetachedCardForm = createDetachedCardFormImpl;
+export const createDetachedCardForm = createDetachedCardFormChooser;

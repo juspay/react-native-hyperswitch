@@ -44,6 +44,13 @@ export const FIELD_SETTINGS = [
 export const FORM_ROOT = 'HyperswitchVaultForm';
 export const FIELD_ROOT = 'HyperswitchVaultField';
 
+/*
+ * Set by the entry file of an SDK's own engine (this bundle's, and a checkout SDK's that includes
+ * the vault), so the vault's root components know they are already inside one: there they render
+ * the plain fields, since that engine is already separate from the app's (native/availability.mjs).
+ */
+export const SDK_ENGINE_FLAG = '__HYPERSWITCH_SDK_ENGINE__';
+
 export const ELEMENT_TYPES = ['cardNumber', 'cardExpiry', 'cardCvc', 'cardholderName'];
 
 export const FormEvent = {

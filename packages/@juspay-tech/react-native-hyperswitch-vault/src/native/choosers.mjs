@@ -9,8 +9,13 @@
  *                   onError prop once with unsupported_configuration and the reason, refuses every
  *                   tokenize() with the same code, and in a development build says why on the
  *                   console. The merchant's own content inside the form (labels, layout) still draws.
- *   the fields      native inside a native form; nothing (with an idle handle) inside a refusing one.
- *                   A field never decides for itself: its form already has.
+ *   the fields      native inside a native form; nothing (with an idle handle) inside a refusing one,
+ *                   and nothing outside any <CardForm> (a development build says why). A field never
+ *                   decides for itself: its form already has.
+ *   createDetachedCardForm (the root export)
+ *                   the real detached form only inside an SDK's own engine; in an app's own engine a
+ *                   refusing one (no field, tokenize() refused with unsupported_configuration), since
+ *                   its fields would otherwise be plain inputs in the app's engine.
  *
  * The one place the plain fields still render is an SDK's own engine (availability.mjs: the vault's
  * hosted bundle, or a checkout SDK's bundle that includes the vault). That engine is already
@@ -27,7 +32,9 @@ import { make as PlainCardNumberField } from '../CardNumberField.bs.js';
 import { make as PlainCardExpiryField } from '../CardExpiryField.bs.js';
 import { make as PlainCardCVCField } from '../CardCVCField.bs.js';
 import { make as PlainCardholderNameField } from '../CardholderNameField.bs.js';
+import { createDetachedCardForm as createDetachedCardFormImpl } from '../createDetachedCardForm.mjs';
 import { cardFieldsPath } from './availability.mjs';
+import { DETACHED_OUTSIDE_SDK_ENGINE, FIELD_OUTSIDE_FORM } from './rule.mjs';
 import { forwardingHandle, idleFieldHandle, refusingHandle, unsupportedError } from './handle.mjs';
 import { NativeCardForm, NativeFormContext, REFUSED } from './NativeCardForm.mjs';
 import { NativeField } from './NativeField.mjs';
@@ -85,13 +92,26 @@ const IdleField = React.forwardRef(function IdleField(_props, ref) {
   return null;
 });
 
+/* Outside any <CardForm>, in an app's own engine: no field, and a development build says why. */
+const FieldOutsideForm = React.forwardRef(function FieldOutsideForm(_props, ref) {
+  React.useImperativeHandle(ref, () => idleFieldHandle, []);
+  React.useEffect(() => {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) console.error(`${PREFIX} ${FIELD_OUTSIDE_FORM}`);
+  }, []);
+  return null;
+});
+
 const field = (elementType, Plain, displayName) => {
   const Field = React.forwardRef(function Field(props, ref) {
     const context = React.useContext(NativeFormContext);
     if (context === REFUSED) return React.createElement(IdleField, { ref });
-    return context === null
-      ? React.createElement(Plain, { ...props, ref })
-      : React.createElement(NativeField, { ...props, ref, context, elementType });
+    if (context === null) {
+      /* No native form above: the plain field only in an SDK's own engine, never in an app's. */
+      return cardFieldsPath().kind === 'sdk-engine'
+        ? React.createElement(Plain, { ...props, ref })
+        : React.createElement(FieldOutsideForm, { ref });
+    }
+    return React.createElement(NativeField, { ...props, ref, context, elementType });
   });
   Field.displayName = displayName;
   return Field;
@@ -101,3 +121,40 @@ export const CardNumberField = field('cardNumber', PlainCardNumberField, 'CardNu
 export const CardExpiryField = field('cardExpiry', PlainCardExpiryField, 'CardExpiryField');
 export const CardCVCField = field('cardCvc', PlainCardCVCField, 'CardCVCField');
 export const CardholderNameField = field('cardholderName', PlainCardholderNameField, 'CardholderNameField');
+
+const DETACHED_EVENTS = ['ready', 'change'];
+
+/* The detached form in an app's own engine: the same shape, no field, every tokenize refused. */
+function refusingDetachedForm(reason) {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) console.error(`${PREFIX} ${reason}`);
+  const handle = refusingHandle(reason);
+  const Host = () => null;
+  Host.displayName = 'DetachedCardFormHost';
+  const Field = ({ children }) =>
+    React.createElement(NativeFormContext.Provider, { value: REFUSED }, children ?? null);
+  Field.displayName = 'DetachedCardFormField';
+  return {
+    Host,
+    Field,
+    tokenize: handle.tokenize,
+    reset: () => {},
+    focus: () => {},
+    update: () => {},
+    getState: () => null,
+    on: (event) => {
+      if (!DETACHED_EVENTS.includes(event)) {
+        throw new Error(
+          `createDetachedCardForm: unknown event "${event}"; expected one of ${DETACHED_EVENTS.join(', ')}.`
+        );
+      }
+      return () => {};
+    },
+  };
+}
+
+/* What the package root exports as createDetachedCardForm. */
+export function createDetachedCardForm(config) {
+  return cardFieldsPath().kind === 'sdk-engine'
+    ? createDetachedCardFormImpl(config)
+    : refusingDetachedForm(DETACHED_OUTSIDE_SDK_ENGINE);
+}

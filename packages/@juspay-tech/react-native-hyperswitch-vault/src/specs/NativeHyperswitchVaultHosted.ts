@@ -15,6 +15,11 @@ export type VaultCommand = {
   commandId: string;
   name: string;
   elementType?: string;
+  /*
+   * On `tokenize` only: the form's settings (JSON text) the save was accepted with. The bundle
+   * applies them before it tokenizes (hosted/commands.mjs).
+   */
+  settings?: string;
 };
 
 export interface Spec extends TurboModule {

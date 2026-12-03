@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NO_NATIVE_MODULE, STOPPED, supports, whyNot } from '../src/native/rule.mjs';
-import { fieldOut, formSettings, read, tokenizeResultOf } from '../src/native/out.mjs';
+import { DID_NOT_START, NO_NATIVE_MODULE, STOPPED, supports, whyNot } from '../src/native/rule.mjs';
+import { fieldOut, formSettings, read, settingsChangedMessage, tokenizeResultOf } from '../src/native/out.mjs';
 import { forwardingHandle, idleFieldHandle, refusingHandle, unsupportedError } from '../src/native/handle.mjs';
 import { PROTOCOL_VERSION, TESTED_REACT_NATIVE } from '../src/hosted/protocol.mjs';
 
@@ -99,17 +99,23 @@ test('out: unreadable text from the other side is an empty object, never an exce
   assert.deepEqual(read('null'), {});
 });
 
-test('out: a tokenize answer is the vault\'s result; a command that did not run is an ordinary refusal', () => {
+test('out: a tokenize answer is the vault\'s result; one that never reached the engine is unsupported_configuration', () => {
   const result = { status: 'success', token: 'tok_123', card: { last4: '4242', expiryMonth: '12', expiryYear: '2030' } };
   assert.deepEqual(tokenizeResultOf(JSON.stringify({ commandId: 'c', name: 'tokenize', ok: true, result })), result);
 
   const refused = { status: 'validation_error', error: { code: 'validation_error', message: 'Enter a card number.', type: 'validation_error' } };
   assert.deepEqual(tokenizeResultOf(JSON.stringify({ ok: true, result: refused })), refused);
 
-  assert.deepEqual(tokenizeResultOf(JSON.stringify({ ok: false, message: 'The card form was closed.' })), {
+  /* Native's refusal (no commandId): queued while the form started, then the start failed. */
+  assert.deepEqual(tokenizeResultOf(JSON.stringify({ ok: false, message: 'The card form did not start.' })), {
     status: 'error',
-    error: { code: 'tokenization_failed', message: 'The card form was closed.', type: 'api_error' },
+    error: { code: 'unsupported_configuration', message: 'The card form did not start.', type: 'api_error' },
   });
+  /* The bundle's own refusal carries its commandId: an ordinary refusal, as before. */
+  assert.equal(
+    tokenizeResultOf(JSON.stringify({ commandId: 'c', name: 'tokenize', ok: false, message: 'x' })).error.code,
+    'tokenization_failed'
+  );
   for (const broken of ['{not json', '', undefined, '{"ok":true}', '{"ok":true,"result":null}']) {
     const out = tokenizeResultOf(broken);
     assert.equal(out.status, 'error');
@@ -126,9 +132,36 @@ test('out: a tokenize that reached the vault\'s engine and got no answer is an u
     assert.equal(out.error.type, 'api_error');
     assert.equal(typeof out.error.message, 'string');
   }
-  /* Not delivered (never reached the engine): an ordinary refusal, as before. */
-  assert.equal(tokenizeResultOf(JSON.stringify({ ok: false, message: 'The card form is not open.' })).error.code, 'tokenization_failed');
-  assert.equal(tokenizeResultOf(JSON.stringify({ ok: false, message: 'x', delivered: 'yes' })).error.code, 'tokenization_failed');
+  /* Not delivered (never reached the engine, nothing sent): the configuration error onError reports too. */
+  assert.equal(tokenizeResultOf(JSON.stringify({ ok: false, message: 'The card form is not open.' })).error.code, 'unsupported_configuration');
+  assert.equal(tokenizeResultOf(JSON.stringify({ ok: false, message: 'x', delivered: 'yes' })).error.code, 'unsupported_configuration');
+});
+
+test('out: a save that never reached the engine says what onError and every later save say', async () => {
+  /* Queued while the form started, then the start failed (native's own wording is never shown). */
+  for (const reason of [DID_NOT_START, STOPPED]) {
+    const first = tokenizeResultOf(JSON.stringify({ ok: false, message: 'The card form did not start.' }), reason);
+    const later = await refusingHandle(reason).tokenize();
+    assert.deepEqual(first, later, 'the queued save and a later save agree');
+    assert.equal(first.error.code, unsupportedError(reason).code, 'and agree with onError');
+    assert.equal(first.error.message, unsupportedError(reason).message);
+  }
+  /* A save already delivered stays an unknown outcome, whatever the form reports. */
+  assert.equal(
+    tokenizeResultOf(JSON.stringify({ ok: false, message: 'x', delivered: true }), DID_NOT_START).error.code,
+    'unknown_outcome'
+  );
+});
+
+test('out: a queued save refused because the settings changed meanwhile is an ordinary, retryable failure', () => {
+  const out = tokenizeResultOf(
+    JSON.stringify({ ok: false, message: "The card form's settings changed before the save could run.", settingsChanged: true }),
+    DID_NOT_START
+  );
+  assert.deepEqual(out, {
+    status: 'error',
+    error: { code: 'tokenization_failed', message: settingsChangedMessage, type: 'api_error' },
+  });
 });
 
 test('handle: one object that follows whichever form is mounted, and refuses when none is', async () => {

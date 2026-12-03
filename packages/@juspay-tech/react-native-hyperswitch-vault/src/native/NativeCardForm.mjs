@@ -37,18 +37,32 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
   callbacks.current = props;
   const giveUp = React.useRef(onGiveUp);
   giveUp.current = onGiveUp;
+  /*
+   * Why this form stopped, the first reason only (as the chooser keeps it, choosers.mjs). A save
+   * that never reached the vault's engine is answered with it, so onError, that save and every later
+   * save give one reason. Before the form stops, an unsent save gets the reason it is about to
+   * report: native answers queued saves before it sends the error (VaultForm.fail).
+   */
+  const stoppedWith = React.useRef(null);
+  const stop = React.useCallback((reason) => {
+    if (stoppedWith.current !== null) return;
+    stoppedWith.current = reason;
+    giveUp.current(reason);
+  }, []);
 
   /* The settings the form was opened with, so the first run of the update effect sends nothing. */
   const sent = React.useRef(settings);
+  /* Whether the vault's form has mounted: it decides which of our reasons a failure gets. */
+  const mounted = React.useRef(false);
 
   React.useEffect(() => {
-    let mounted = false;
+    mounted.current = false;
     const subscription = forms.onFormEvent((event) => {
       if (event.formId !== id) return;
       const payload = read(event.payload);
       switch (event.name) {
         case FormEvent.Mounted:
-          mounted = true;
+          mounted.current = true;
           break;
         case FormEvent.Ready:
           callbacks.current.onReady?.(payload);
@@ -65,7 +79,7 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
            * the payer. Either way this form stops and reports why (choosers.mjs); there is no plain
            * fallback. The reason is ours, never text from the vault's engine.
            */
-          giveUp.current(mounted ? STOPPED : DID_NOT_START);
+          stop(mounted.current ? STOPPED : DID_NOT_START);
           break;
         default:
           break;
@@ -77,9 +91,16 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
       subscription.remove();
       forms.closeForm(id);
     };
-  }, [forms, id]);
+  }, [forms, id, stop]);
 
-  React.useEffect(() => {
+  /*
+   * New settings go to native as the render that made them commits (a layout effect), not a moment
+   * later: a tokenize() called right after the commit then finds them on the native side, which
+   * attaches them to the command (VaultForm.command). Only a committed render sends: a render React
+   * starts and then drops (a suspended transition) never reaches the screen, so the form never
+   * takes its settings either, and a save always runs with the checkout the payer can see.
+   */
+  React.useLayoutEffect(() => {
     if (settings === sent.current) return;
     sent.current = settings;
     forms.updateForm(id, settings);
@@ -89,7 +110,13 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
   React.useImperativeHandle(
     ref,
     () => ({
-      tokenize: () => forms.sendCommand(id, 'tokenize', '').then(tokenizeResultOf),
+      tokenize: () =>
+        forms
+          .sendCommand(id, 'tokenize', '')
+          /* A save that never reached the vault's engine gets the reason this form reports too. */
+          .then((answer) =>
+            tokenizeResultOf(answer, stoppedWith.current ?? (mounted.current ? STOPPED : DID_NOT_START))
+          ),
       reset: () => {
         forms.sendCommand(id, 'reset', '');
       },
@@ -102,8 +129,8 @@ export const NativeCardForm = React.forwardRef(function NativeCardForm(
 
   /* A field whose root fails stops the whole form: the form cannot pay without it. */
   const fieldFailed = React.useCallback(() => {
-    giveUp.current(FIELD_STOPPED);
-  }, []);
+    stop(FIELD_STOPPED);
+  }, [stop]);
   const context = React.useMemo(() => ({ forms, formId: id, fieldFailed }), [forms, id, fieldFailed]);
   return React.createElement(NativeFormContext.Provider, { value: context }, children);
 });

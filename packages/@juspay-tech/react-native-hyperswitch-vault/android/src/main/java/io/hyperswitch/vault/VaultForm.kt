@@ -39,6 +39,13 @@ internal class VaultForm(
   private var phase: Phase = Phase.Opening
   private var closed = false
 
+  /*
+   * The form's settings as last sent by the merchant's side (JSON text). A tokenize command carries
+   * them: React in the vault's engine draws a props update in a later task, so a command sent right
+   * after one could otherwise run with the previous settings and session (hosted/commands.mjs).
+   */
+  private var settings = ""
+
   /* Commands that arrived before the form's root was up. Run, in order, once it is up or has failed. */
   private val whenSettled = mutableListOf<() -> Unit>()
   private val pending = mutableMapOf<String, Pending>()
@@ -50,8 +57,9 @@ internal class VaultForm(
   private val onEngineFailure: () -> Unit = { fail(ENGINE_STOPPED) }
 
   fun open(activity: Activity, settings: String) {
+    this.settings = settings
     if (!VaultEngine.isBundled(activity)) return fail(NOT_BUNDLED)
-    /* An engine that cannot start ends the form before it mounts, so the merchant's side goes plain. */
+    /* An engine that cannot start ends the form before it mounts; the merchant's side reports it. */
     val engine = VaultEngine.get(activity.application) ?: return fail(ENGINE_UNAVAILABLE)
     this.engine = engine
     if (engine.failed) return fail(ENGINE_STOPPED)
@@ -64,16 +72,29 @@ internal class VaultForm(
 
   /* A prop update for the running root: the form applies it and keeps the card. */
   fun update(settings: String) {
+    this.settings = settings
     surface?.update(propsOf(settings))
   }
 
   fun command(name: String, elementType: String, reply: (String) -> Unit) {
+    /*
+     * A save runs with the settings it was accepted with. One queued while the form starts can wait
+     * up to the open timeout; if the merchant's side sent new settings meanwhile (a new session,
+     * say), the save belonged to the checkout that was replaced, so it is refused, unsent, rather
+     * than run with settings the payer did not save with. Updates and commands both run on the main
+     * thread, in the order the merchant's side made them.
+     */
+    val acceptedWith = settings
     whenFormSettles {
       val failure = (phase as? Phase.Failed)?.message
       val rootTag = surface?.rootTag
       val engine = engine
       if (failure != null || rootTag == null || engine == null) {
         reply(refusal(failure ?: NOT_OPEN))
+        return@whenFormSettles
+      }
+      if (name == "tokenize" && settings != acceptedWith) {
+        reply(settingsChanged())
         return@whenFormSettles
       }
       val commandId = UUID.randomUUID().toString()
@@ -88,6 +109,7 @@ internal class VaultForm(
           putString("commandId", commandId)
           putString("name", name)
           if (elementType.isNotEmpty()) putString("elementType", elementType)
+          if (name == "tokenize") putString("settings", acceptedWith)
         }
       )
       if (!sent) answer(commandId, refusal(UNREACHABLE))
@@ -190,6 +212,7 @@ internal class VaultForm(
     private const val ENGINE_STOPPED = "The card form's engine stopped."
     private const val UNREACHABLE = "The card form cannot be reached."
     private const val NO_ANSWER = "The card form did not answer."
+    private const val SETTINGS_CHANGED = "The card form's settings changed before the save could run."
 
     /*
      * A command with no answer from the bundle: the same shape the bundle uses for one that did not
@@ -202,6 +225,10 @@ internal class VaultForm(
         if (delivered) mapOf("ok" to false, "message" to message, "delivered" to true)
         else mapOf("ok" to false, "message" to message)
       ).toString()
+
+    /* A queued save refused, unsent, because the form's settings changed while it waited. */
+    private fun settingsChanged(): String =
+      JSONObject(mapOf("ok" to false, "message" to SETTINGS_CHANGED, "settingsChanged" to true)).toString()
 
     private fun fieldOf(json: String, key: String): String? =
       try {

@@ -47,6 +47,16 @@ export const NO_NATIVE_MODULE =
   'older build have no native code; unit tests can use the package\'s Jest mock ' +
   '("@juspay-tech/react-native-hyperswitch-vault/jest").';
 
+/* A field that is not inside a <CardForm>, in an app's own engine. */
+export const FIELD_OUTSIDE_FORM =
+  "A card field draws only inside a <CardForm>. The vault's card fields are native only, so a field " +
+  "outside one, or inside createDetachedCardForm's Field, draws nothing in an app's own JavaScript.";
+
+/* createDetachedCardForm used in an app's own engine. */
+export const DETACHED_OUTSIDE_SDK_ENGINE =
+  "createDetachedCardForm runs only inside an SDK's own engine. In an app's own JavaScript the card " +
+  'fields are native only: use <CardForm> and its fields.';
+
 /* The reasons when a native form stops after it was chosen. */
 export const DID_NOT_START = "The card form did not start in the vault's engine.";
 export const STOPPED = "The card form stopped in the vault's engine. Whatever was typed is gone.";

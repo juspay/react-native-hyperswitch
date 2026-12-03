@@ -58,6 +58,10 @@ internal class VaultEngine private constructor(private val application: Applicat
   private val running = CopyOnWriteArrayList<VaultSurface>()
 
   private val followed: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap())
+  /* The followed Activities in front now (two at once in split screen or multi-window). */
+  private val resumed: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap())
+  /* The one the host follows: React Native keeps a single current Activity per host. */
+  private var owner: WeakReference<Activity>? = null
   private val main = Handler(Looper.getMainLooper())
 
   /* Set once, if the engine throws. Every open form is told, and new forms fail at once. */
@@ -135,19 +139,41 @@ internal class VaultEngine private constructor(private val application: Applicat
     resume(activity)
   }
 
-  private fun resume(activity: Activity) =
+  /* The host now follows `activity`: the last followed Activity to come to the front owns it. */
+  private fun resume(activity: Activity) {
+    resumed.add(activity)
+    owner = WeakReference(activity)
     reactHost.onHostResume(activity, activity as? DefaultHardwareBackBtnHandler)
+  }
 
   override fun onActivityResumed(activity: Activity) {
     if (activity in followed) resume(activity)
   }
 
+  /*
+   * Only the owner's pause reaches React Native. Its ReactHostImpl.onHostPause asserts that the
+   * paused Activity is its current one, and that assertion throws (it is not skipped by default on
+   * any React Native version from 0.82 to 0.88): with two followed Activities in front at once,
+   * pausing the one that is not current would end the app. If another followed Activity is still in
+   * front, the host moves to it instead of pausing.
+   */
   override fun onActivityPaused(activity: Activity) {
-    if (activity in followed) reactHost.onHostPause(activity)
+    if (activity !in followed) return
+    resumed.remove(activity)
+    if (owner?.get() !== activity) return
+    val next = resumed.firstOrNull()
+    if (next != null) resume(next) else reactHost.onHostPause(activity)
   }
 
+  /* React Native destroys the host only for its current Activity; another one in front takes it first. */
   override fun onActivityDestroyed(activity: Activity) {
-    if (followed.remove(activity)) reactHost.onHostDestroy(activity)
+    if (!followed.remove(activity)) return
+    resumed.remove(activity)
+    if (owner?.get() === activity) {
+      owner = null
+      resumed.firstOrNull()?.let { resume(it) }
+    }
+    reactHost.onHostDestroy(activity)
   }
 
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
