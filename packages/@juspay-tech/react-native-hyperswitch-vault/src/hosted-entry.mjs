@@ -12,6 +12,7 @@ import {
   FIELD_ROOT,
   FORM_ROOT,
   NATIVE_MODULE,
+  SDK_ENGINE_FLAG,
   getForm,
   makeBridge,
   makeRoots,
@@ -20,6 +21,13 @@ import {
 
 /* Before any root starts: React Native logs every prop update, and the props carry the settings. */
 silenceConsole();
+
+/*
+ * Read by the vault's root components when they render (native/availability.mjs): inside an SDK's
+ * own engine they render the plain fields and never try to start another engine. Set before any
+ * root can render.
+ */
+globalThis[SDK_ENGINE_FLAG] = true;
 
 const bridge = makeBridge(TurboModuleRegistry.get(NATIVE_MODULE));
 const { FormRoot, FieldRoot } = makeRoots(bridge);

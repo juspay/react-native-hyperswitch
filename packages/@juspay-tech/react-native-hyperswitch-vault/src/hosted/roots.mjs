@@ -26,7 +26,7 @@ import { make as CardholderNameField } from '../CardholderNameField.bs.js';
 import { createDetachedCardForm } from '../createDetachedCardForm.mjs';
 import { SETTINGS } from '../detachedSettings.mjs';
 import { attachField, getForm, openForm, subscribe } from './forms.mjs';
-import { ELEMENT_TYPES, FieldEvent, FormEvent, PROTOCOL_VERSION } from './protocol.mjs';
+import { ELEMENT_TYPES, FIELD_SETTINGS, FieldEvent, FormEvent, PROTOCOL_VERSION } from './protocol.mjs';
 import { followForm } from './follow.mjs';
 import { readSettings } from './settings.mjs';
 
@@ -37,21 +37,6 @@ const FIELDS = {
   cardholderName: CardholderNameField,
 };
 
-/* The field props a merchant can pass that are data. The callbacks stay on the merchant's side. */
-const FIELD_SETTINGS = [
-  'styles',
-  'placeholder',
-  'label',
-  'labelBehavior',
-  'errorDisplay',
-  'unstyled',
-  'accessibilityLabel',
-  'accessibilityHint',
-  'testID',
-  'cardBrandIcon',
-  'cvcIcon',
-  'options',
-];
 
 const messageOf = (error) => (error instanceof Error ? error.message : 'The card form failed.');
 
