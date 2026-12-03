@@ -35,7 +35,7 @@ import { make as DetachedCardFieldImpl } from './DetachedCardField.bs.js';
 import { make as makeLink } from './DetachedCardLink.bs.js';
 import { make as makeStore } from './VaultCardStore.bs.js';
 import { tokenizeFailedWith, tokenizeIncompleteFieldSet } from './VaultResult.bs.js';
-import { makeCommitGate } from './commitGate.mjs';
+import { makeCommitGate, settingsChangedMessage } from './commitGate.mjs';
 import { makeSettings } from './detachedSettings.mjs';
 
 const EVENTS = ['ready', 'change'];
@@ -89,14 +89,22 @@ export function createDetachedCardForm(config = {}) {
     Field,
     /*
      * The only route to a token. Refuses, never throws, when no Host is mounted. Runs with the
-     * settings that are current when it is called: after an update() it waits for the Host to draw
-     * them (never with the previous session), and refuses if that does not happen in time.
+     * settings that are current when it is called, and only with those: after an update() it waits
+     * for the Host to draw them (never with the previous session); if newer settings replace them
+     * before that, or it does not happen in time, it refuses without sending anything.
      */
     tokenize: () => {
       if (!link.machinery) return Promise.resolve(tokenizeIncompleteFieldSet(noHostMessage));
-      if (gate.isDrawn(settings.get())) return link.machinery.tokenize();
-      return gate.whenDrawn(settings.get).then((outcome) => {
-        if (outcome === 'current' && link.machinery) return link.machinery.tokenize();
+      const wanted = settings.get();
+      if (gate.isDrawn(wanted)) return link.machinery.tokenize();
+      return gate.whenDrawn(wanted, settings.get).then((outcome) => {
+        if (outcome === 'current' && link.machinery) {
+          /* Checked again: a later commit may have replaced them before this ran. */
+          return gate.isDrawn(wanted)
+            ? link.machinery.tokenize()
+            : tokenizeFailedWith('tokenization_failed', settingsChangedMessage);
+        }
+        if (outcome === 'superseded') return tokenizeFailedWith('tokenization_failed', settingsChangedMessage);
         if (outcome === 'timeout') return tokenizeFailedWith('tokenization_failed', notDrawnMessage);
         return tokenizeIncompleteFieldSet(noHostMessage);
       });

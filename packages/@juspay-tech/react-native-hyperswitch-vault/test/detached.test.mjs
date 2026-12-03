@@ -130,7 +130,7 @@ test('gate: after update(), tokenize waits for the Host to draw the new settings
   assert.equal(gate.isDrawn(settings.get()), false, 'the Host has not drawn the fresh session yet');
 
   let outcome = null;
-  const waiting = gate.whenDrawn(settings.get).then((value) => {
+  const waiting = gate.whenDrawn(settings.get(), settings.get).then((value) => {
     outcome = value;
   });
   const before = settings.get();
@@ -144,18 +144,48 @@ test('gate: after update(), tokenize waits for the Host to draw the new settings
   assert.equal(timers.pending(), 0, 'its timer was cleared');
 });
 
-test('gate: the wait follows the newest update, not the one current when tokenize was called', async () => {
-  const settings = makeSettings({ sdkAuthorization: 'a' });
-  const gate = makeCommitGate(manualTimers());
+test('gate: a save waits for the settings it was called with, and is refused if newer ones replace them', async () => {
+  const settings = makeSettings({ sdkAuthorization: 'old' });
+  const timers = manualTimers();
+  const gate = makeCommitGate(timers);
   gate.committed(settings.get());
 
-  settings.update({ sdkAuthorization: 'b' });
-  const waiting = gate.whenDrawn(settings.get);
-  settings.update({ sdkAuthorization: 'c' });
-  const drawnB = settings.get();
-  gate.committed(makeSettings({ sdkAuthorization: 'b' }).get());
-  gate.committed(drawnB);
-  assert.equal(await waiting, 'current');
+  /* Called for A (update(A), or a native command carrying A). */
+  settings.update({ sdkAuthorization: 'A' });
+  const accepted = settings.get();
+  let outcome = null;
+  const waiting = gate.whenDrawn(accepted, settings.get).then((value) => {
+    outcome = value;
+  });
+
+  /* B replaces A before the Host draws A. */
+  settings.update({ sdkAuthorization: 'B' });
+  await Promise.resolve();
+  assert.equal(outcome, null, 'nothing decided until the Host commits');
+  gate.committed(settings.get());
+  await waiting;
+  assert.equal(outcome, 'superseded', "a save called for A never runs with B's session");
+  assert.equal(gate.isDrawn(accepted), false);
+  assert.equal(timers.pending(), 0, 'its timer was cleared');
+
+  /* Replaced before it was ever drawn, and only then asked for: refused at once. */
+  settings.update({ sdkAuthorization: 'C' });
+  const stale = settings.get();
+  settings.update({ sdkAuthorization: 'D' });
+  assert.equal(await gate.whenDrawn(stale, settings.get), 'superseded');
+
+  /* A commit of something older while the wanted settings are still the newest: keep waiting. */
+  const wanted = settings.get();
+  let later = null;
+  const pending = gate.whenDrawn(wanted, settings.get).then((value) => {
+    later = value;
+  });
+  gate.committed(stale);
+  await Promise.resolve();
+  assert.equal(later, null);
+  gate.committed(wanted);
+  await pending;
+  assert.equal(later, 'current');
 });
 
 test('gate: an unmounted Host ends the wait; with none mounted it ends at once', async () => {
@@ -165,7 +195,7 @@ test('gate: an unmounted Host ends the wait; with none mounted it ends at once',
   const settings = makeSettings({ sdkAuthorization: 'x' });
   gate.committed(settings.get());
   settings.update({ sdkAuthorization: 'y' });
-  const waiting = gate.whenDrawn(settings.get);
+  const waiting = gate.whenDrawn(settings.get(), settings.get);
   gate.closed();
   assert.equal(await waiting, 'closed');
   assert.equal(gate.isDrawn(settings.get()), false);
@@ -177,7 +207,7 @@ test('gate: a wait that sees no commit times out instead of hanging', async () =
   const settings = makeSettings({ sdkAuthorization: 'x' });
   gate.committed(settings.get());
   settings.update({ sdkAuthorization: 'y' });
-  const waiting = gate.whenDrawn(settings.get);
+  const waiting = gate.whenDrawn(settings.get(), settings.get);
   assert.equal(timers.pending(), 1);
   timers.fireAll();
   assert.equal(await waiting, 'timeout');
