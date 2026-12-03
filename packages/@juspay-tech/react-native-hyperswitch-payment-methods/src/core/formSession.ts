@@ -1,9 +1,26 @@
 import { createDeferred } from './deferred';
 import type { ProviderAdapter } from './ProviderAdapter';
 import { errorResult, messageOf } from './results';
-import type { FormStatus, TokenizeResult } from './types';
+import type { FormStatus, TokenizeErrorCode, TokenizeResult } from './types';
 
 export const DEFAULT_READY_TIMEOUT_MS = 10_000;
+
+/*
+ * A provider failure that says why the provider cannot run in this app keeps its code on every later
+ * tokenize(): the Hyperswitch vault's card form, when its native fields cannot run here, fails with
+ * unsupported_configuration (providers/hyperswitch/adapter.tsx). Any other failure, such as a
+ * provider SDK that threw while starting, stays tokenization_failed.
+ */
+const KEPT_FAILURE_CODES: readonly TokenizeErrorCode[] = [
+  'unsupported_configuration',
+];
+
+function failureCodeOf(error: unknown): TokenizeErrorCode {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return (
+    KEPT_FAILURE_CODES.find((kept) => kept === code) ?? 'tokenization_failed'
+  );
+}
 
 export interface CreateFormSessionOptions {
   readyTimeoutMs?: number;
@@ -60,7 +77,7 @@ export function createFormSession(
     if (failure) {
       return errorResult(
         vaultType,
-        'tokenization_failed',
+        failureCodeOf(failure.error),
         messageOf(failure.error)
       );
     }
@@ -74,12 +91,17 @@ export function createFormSession(
     }
 
     status = 'tokenizing';
+    /*
+     * The save keeps its own result (a token, a refusal, unknown_outcome). The form goes back to
+     * ready only if it did not fail while the save was in flight: a failure is final, and every
+     * later save refuses with it.
+     */
     try {
       const result = await adapter.tokenize(collector, providerData);
-      status = 'ready';
+      status = failure ? 'error' : 'ready';
       return result;
     } catch (error) {
-      status = 'ready';
+      status = failure ? 'error' : 'ready';
       return errorResult(vaultType, 'tokenization_failed', messageOf(error));
     }
   }

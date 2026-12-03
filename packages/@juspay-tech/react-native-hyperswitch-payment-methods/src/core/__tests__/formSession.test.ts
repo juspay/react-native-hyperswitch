@@ -74,6 +74,61 @@ describe('createFormSession', () => {
     expect(errorOf(result)?.message).toMatch(/init blew up/);
   });
 
+  it('keeps unsupported_configuration when the provider failed because it cannot run here', async () => {
+    const session = createFormSession(fakeAdapter(), { readyTimeoutMs: 1000 });
+    session.fail(
+      Object.assign(new Error('The card fields cannot run in this app.'), {
+        code: 'unsupported_configuration',
+      })
+    );
+    const result = await session.tokenize();
+    expect(result.status).toBe('error');
+    expect(errorOf(result)?.code).toBe('unsupported_configuration');
+    expect(errorOf(result)?.message).toBe(
+      'The card fields cannot run in this app.'
+    );
+  });
+
+  it('does not let a failure carry any other code through', async () => {
+    const session = createFormSession(fakeAdapter(), { readyTimeoutMs: 1000 });
+    session.fail(Object.assign(new Error('odd'), { code: 'session_expired' }));
+    const result = await session.tokenize();
+    expect(errorOf(result)?.code).toBe('tokenization_failed');
+  });
+
+  it('a save in flight when the form fails keeps its own result, and the form stays failed', async () => {
+    let finish: (result: TokenizeResult) => void = () => {};
+    const session = createFormSession(
+      fakeAdapter(
+        () =>
+          new Promise<TokenizeResult>((resolve) => {
+            finish = resolve;
+          })
+      )
+    );
+    session.attachCollector({});
+    const inFlight = session.tokenize();
+    await Promise.resolve();
+    expect(session.status).toBe('tokenizing');
+
+    session.fail(
+      Object.assign(new Error('The card form stopped.'), {
+        code: 'unsupported_configuration',
+      })
+    );
+    const unknown: TokenizeResult = {
+      status: 'error',
+      vaultType: 'vgs',
+      error: { code: 'unknown_outcome', message: 'cut off', type: 'api_error' },
+    };
+    finish(unknown);
+    expect(await inFlight).toEqual(unknown);
+    expect(session.status).toBe('error');
+    expect(errorOf(await session.tokenize())?.code).toBe(
+      'unsupported_configuration'
+    );
+  });
+
   it('maps an adapter rejection to tokenization_failed and recovers status', async () => {
     const session = createFormSession(
       fakeAdapter(async () => {
