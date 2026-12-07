@@ -1,6 +1,5 @@
 import './jsx-global';
 import type * as React from 'react';
-import { make as RawHyperswitchVaultForm, type Props as FormPropsInternal } from './HyperswitchVaultForm.gen';
 import {
   make as RawCardForm,
   type Props as ProviderPropsInternal,
@@ -112,8 +111,15 @@ type MerchantProps<P> = Omit<P, 'eligibility' | 'cardholderName' | 'localisation
   readonly onChange?: (event: VaultCardFormChange) => void;
 };
 
-export type CardFormProps = MerchantProps<ProviderPropsInternal>;
-export type HyperswitchVaultFormProps = MerchantProps<FormPropsInternal>;
+export type CardFormProps = MerchantProps<ProviderPropsInternal> & {
+  /*
+   * Called once when the card fields cannot run in this app, or stop while running, with
+   * `unsupported_configuration` and a message saying why. The card fields are native only: there is
+   * no plain fallback in the app's own JavaScript, so in that case the form draws no field and
+   * tokenize() is refused with the same code.
+   */
+  readonly onError?: (error: SafeVaultError) => void;
+};
 
 type FieldProps<P> = Omit<P, 'onChange'> & {
   readonly onChange?: (event: VaultFieldChange) => void;
@@ -132,11 +138,12 @@ type VaultFieldComponent<P> = React.ForwardRefExoticComponent<P & React.RefAttri
 
 export type VaultFieldHandle = widgetHandle;
 export type VaultFormHandle = VaultFormHandleShape;
-export type HyperswitchVaultFormHandle = VaultFormHandleShape;
 
 export const CardForm = RawCardForm as unknown as VaultFormComponent<CardFormProps>;
-export const HyperswitchVaultForm =
-  RawHyperswitchVaultForm as unknown as VaultFormComponent<HyperswitchVaultFormProps>;
+/*
+ * Deliberately not exported: the ready-made HyperswitchVaultForm (src/HyperswitchVaultForm.res). The
+ * code stays in the package; see src/standalone-entry.mjs.
+ */
 
 export const CardNumberField = RawCardNumberField as unknown as VaultFieldComponent<CardNumberFieldProps>;
 export const CardExpiryField = RawCardExpiryField as unknown as VaultFieldComponent<CardExpiryFieldProps>;
