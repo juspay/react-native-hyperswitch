@@ -443,6 +443,31 @@ describe('a payment-method session', () => {
     expect(JSON.stringify(batches)).not.toContain('secret');
   });
 
+  it('logs a vault that cannot run in this app apart from a provider that failed', async () => {
+    installMock({
+      vaultType: 'skyflow',
+      failOnInit: Object.assign(
+        new Error(
+          "This app was not built with the vault's native card fields."
+        ),
+        { code: 'unsupported_configuration' }
+      ),
+    });
+    const { view } = renderSession({
+      sdkAuthorization: AUTH,
+      vaultDetails: { vaultType: 'skyflow', vaultData: {} },
+    });
+    await waitFor(() =>
+      expect(logs().map((log) => log.value)).toContain(
+        'Card form failed: unsupported_configuration'
+      )
+    );
+    expect(logs().map((log) => log.value)).not.toContain(
+      'Card form failed: provider_failed'
+    );
+    view.unmount();
+  });
+
   it('logs a crash in a field, then throws the same error on', async () => {
     const crash = new Error('field render failed');
     const mock = createMockAdapter({ vaultType: 'vgs' });

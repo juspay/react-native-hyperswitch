@@ -76,10 +76,13 @@ const Host: ProviderAdapter['Host'] = ({
 
   /*
    * The vault's card fields are native only: where they cannot run (an app built without them, an
-   * over-the-air update onto an older build, a form that stops), the vault's CardForm draws no field
-   * and calls onError with unsupported_configuration. That error goes on to the merchant, and the
-   * form is never reported ready: its ref exists, but there is nothing to collect. The vault's form
-   * is a child, so its error arrives before this component's first effect decides "ready".
+   * over-the-air update onto an older build), the vault's CardForm draws no field and calls onError
+   * with unsupported_configuration, and that error goes on to the merchant.
+   *   - Refused up front: the form is never reported ready. The vault's form is a child, so its
+   *     error arrives before this component's first effect decides "ready".
+   *   - Stops after it was up, or does not open within the vault's 15 seconds: it was already
+   *     reported ready (its ref exists at once), so the merchant gets onReady and later onError.
+   *     The session fails then, and every later save refuses with unsupported_configuration.
    */
   const refused = useRef(false);
   const onErrorRef = useRef(onError);
@@ -134,12 +137,20 @@ const Host: ProviderAdapter['Host'] = ({
   //   [expiresAt, data.sdkAuthorization]
   // );
 
+  /*
+   * Once per form session. onReady changes only when CardForm makes a new session, which needs the
+   * collector again; onError is read through its ref, so a re-render of the merchant's screen does
+   * not run this again (that would fire the merchant's onReady a second time, even during a save).
+   */
   useEffect(() => {
     /* The vault said it cannot run here: its error already went out, so no "ready". */
     if (refused.current) return;
     if (formRef.current) onReady(formRef.current);
-    else onError(new Error('The Hyperswitch vault form did not mount.'));
-  }, [onReady, onError]);
+    else
+      onErrorRef.current(
+        new Error('The Hyperswitch vault form did not mount.')
+      );
+  }, [onReady]);
 
   return (
     <VaultCardForm

@@ -1,6 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import { createRef } from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 
 /* The vault is an optional peer, so stand one in and record what it is handed.
    The adapter types it as `any`, so only this test pins the prop names. */
@@ -9,6 +9,8 @@ const vaultProps: {
   fields: Record<string, any>;
   /* When set, the stand-in refuses like the real vault does where its native fields cannot run. */
   refuseWith?: { code: string; message: string };
+  /* When set, the vault's tokenize(); else it answers at once. */
+  tokenize?: () => Promise<unknown>;
 } = { fields: {} };
 
 jest.mock(
@@ -35,7 +37,16 @@ jest.mock(
       CardForm: forwardRef(
         ({ children, onError, ...rest }: Record<string, any>, ref: unknown) => {
           vaultProps.form = rest;
-          useImperativeHandle(ref, () => ({ tokenize: async () => ({}) }), []);
+          useImperativeHandle(
+            ref,
+            () => ({
+              tokenize: () =>
+                vaultProps.tokenize
+                  ? vaultProps.tokenize()
+                  : Promise.resolve({}),
+            }),
+            []
+          );
           /* The real vault reports a refusal from an effect, and draws no field. */
           const refusal = vaultProps.refuseWith;
           useEffect(() => {
@@ -95,6 +106,7 @@ beforeEach(() => {
   vaultProps.form = undefined;
   vaultProps.fields = {};
   vaultProps.refuseWith = undefined;
+  vaultProps.tokenize = undefined;
   registerAdapter(hyperswitchVaultAdapter);
 });
 
@@ -325,5 +337,50 @@ describe('hyperswitch adapter — a vault that cannot run in this app', () => {
     );
     await waitFor(() => expect(onReady).toHaveBeenCalled());
     expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe('hyperswitch adapter — ready, once', () => {
+  it("reports ready once when the merchant's screen re-renders with a new inline onError, even during a save", async () => {
+    let finish: (value: unknown) => void = () => {};
+    vaultProps.tokenize = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const onReady = jest.fn();
+    const ref = createRef<any>();
+    const value = session({});
+    /* Each render passes a new inline onError, as a merchant's screen usually does. */
+    const screenWith = (attempt: number) => (
+      <SessionContext.Provider value={value}>
+        <CardForm
+          ref={ref}
+          vaultDetails={details}
+          onReady={onReady}
+          onError={() => attempt}
+        >
+          <CardNumberField />
+        </CardForm>
+      </SessionContext.Provider>
+    );
+    const view = render(screenWith(0));
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+
+    /* Pay: a save starts, and the screen re-renders (a loading state, say) while it runs. */
+    let saving: Promise<any> | undefined;
+    await act(async () => {
+      saving = ref.current.tokenize();
+    });
+    view.rerender(screenWith(1));
+    view.rerender(screenWith(2));
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    let result: any;
+    await act(async () => {
+      finish({ status: 'success', token: 'tok_once' });
+      result = await saving;
+    });
+    expect(result.status).toBe('success');
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 });

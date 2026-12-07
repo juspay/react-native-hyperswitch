@@ -213,6 +213,12 @@ export const CardForm = forwardRef<CardFormHandle, CardFormProps>(
     onChangeRef.current = onChange;
     const onReadyRef = useRef(onReady);
     onReadyRef.current = onReady;
+    /* Read through a ref too. A merchant's inline onError is a new function on every render, and
+       the callbacks handed to the provider must keep their identity: otherwise each re-render runs
+       the provider's ready effect again (a second onReady, even during a save), and the effect that
+       reports invalid vault data calls onError again. */
+    const onErrorRef = useRef(onError);
+    onErrorRef.current = onError;
 
     const fieldsRef = useRef<Partial<Record<ElementType, FieldChange>>>({});
     const mountedRef = useRef<MountedFields>({});
@@ -310,14 +316,21 @@ export const CardForm = forwardRef<CardFormHandle, CardFormProps>(
       (error: unknown) => {
         formSession.fail(error);
         setStatus('error');
-        onError?.(error);
+        onErrorRef.current?.(error);
       },
-      [formSession, onError]
+      [formSession]
     );
 
     const handleHostError = useCallback(
       (error: unknown) => {
-        problemRef.current = 'provider_failed';
+        /* A vault that cannot run in this app (the Hyperswitch vault's native-only card fields)
+           is logged apart from a provider SDK that failed, so the logs show which apps cannot run
+           the card fields at all. */
+        problemRef.current =
+          (error as { code?: unknown } | null)?.code ===
+          'unsupported_configuration'
+            ? 'unsupported_configuration'
+            : 'provider_failed';
         handleError(error);
       },
       [handleError]
