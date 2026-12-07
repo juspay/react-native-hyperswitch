@@ -44,6 +44,12 @@ typedef void (^HyperswitchVaultReply)(NSString *resultJson);
 + (nullable HyperswitchVaultForm *)get:(NSString *)formId;
 + (void)close:(NSString *)formId;
 
+/*
+ * The vault's engine had a fatal JavaScript error: every open form ends, and its commands are
+ * answered (a tokenize already sent as an unknown outcome). Forms opened later start again.
+ */
++ (void)engineStopped;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -44,7 +44,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*
  * Starts a root of the bundle. `owner` receives its events until stop. nil when the engine cannot
- * start in this app: the form then fails before it mounts, and the fields render the plain way.
+ * start in this app: the form then fails before it mounts, and the merchant's side reports
+ * unsupported_configuration and draws no field (the card fields are native only).
  */
 - (nullable HyperswitchVaultSurface *)start:(NSString *)rootName
                                       props:(NSDictionary *)props

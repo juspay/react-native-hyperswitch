@@ -15,6 +15,7 @@ static const NSTimeInterval CommandTimeout = 90;
 
 static NSString *const NotBundled = @"This build of the app has no card-form bundle.";
 static NSString *const EngineUnavailable = @"The card form's engine could not start.";
+static NSString *const EngineStopped = @"The card form's engine stopped.";
 static NSString *const NotStarted = @"The card form did not start.";
 static NSString *const NotOpen = @"The card form is not open.";
 static NSString *const Closed = @"The card form was closed.";
@@ -45,6 +46,7 @@ static NSString *JsonOf(NSDictionary *value)
 }
 
 @interface HyperswitchVaultForm () <HyperswitchVaultEventTarget>
+- (void)fail:(NSString *)message;
 @end
 
 @implementation HyperswitchVaultForm {
@@ -324,6 +326,13 @@ static NSString *JsonOf(NSDictionary *value)
   HyperswitchVaultForm *form = [self forms][formId];
   [[self forms] removeObjectForKey:formId];
   [form close];
+}
+
++ (void)engineStopped
+{
+  for (HyperswitchVaultForm *form in [[self forms] allValues]) {
+    [form fail:EngineStopped];
+  }
 }
 
 @end

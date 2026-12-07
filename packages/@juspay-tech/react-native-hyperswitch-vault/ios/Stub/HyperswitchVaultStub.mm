@@ -45,7 +45,7 @@ RCT_EXPORT_MODULE(HyperswitchVaultForms)
       .newArchitecture = RCTIsNewArchEnabled(),
       .reactNativeMinor = [minor isKindOfClass:NSNumber.class] ? minor.doubleValue : 0,
       .protocolVersion = 1,
-      /* No bundle in this build: the JavaScript takes the plain path on this alone. */
+      /* No bundle in this build: on this alone the card form reports unsupported_configuration. */
       .bundled = NO,
   });
 }

@@ -10,6 +10,7 @@
 #import <React-RCTAppDelegate/RCTReactNativeFactory.h>
 #import <React-RCTAppDelegate/RCTRootViewFactory.h>
 
+#import "HyperswitchVaultForm.h"
 #import "HyperswitchVaultHostedModule.h"
 
 #pragma mark - Surface
@@ -48,11 +49,143 @@
 
 @end
 
+#pragma mark - What the second host can reach
+
+/*
+ * The app's dependency provider (RCTAppDependencyProvider, generated from what the app links), with
+ * one change: no module is created when the engine starts.
+ *
+ * React Native creates every module named in unstableModulesRequiringMainQueueSetup as soon as a
+ * host starts (RCTInstance). Libraries opt into that list, and with the app's own list each of them
+ * would get a second instance here and run its start-up again: observers, delegates, an SDK's
+ * set-up. With an empty list a module of this engine is created only when the vault's bundle first
+ * uses it (React Native's own, react-native-svg's views, scan card, the hosted module), and React
+ * Native still sets up on the main thread any module that needs it. The app's other modules stay
+ * reachable by name, as on any second host, but nothing in the bundle asks for them, so they are
+ * never created here. Android goes further and lists its four packages (VaultEngine.kt); on iOS the
+ * app's modules come from one generated provider that cannot be trimmed by name without breaking on
+ * each library's naming.
+ */
+@interface HyperswitchVaultDependencyProvider : NSObject <RCTDependencyProvider>
+- (instancetype)initWithAppProvider:(id<RCTDependencyProvider>)app;
+@end
+
+@implementation HyperswitchVaultDependencyProvider {
+  id<RCTDependencyProvider> _app;
+}
+
+- (instancetype)initWithAppProvider:(id<RCTDependencyProvider>)app
+{
+  if (self = [super init]) {
+    _app = app;
+  }
+  return self;
+}
+
+- (NSArray<NSString *> *)unstableModulesRequiringMainQueueSetup
+{
+  return @[];
+}
+
+- (NSArray<NSString *> *)imageURLLoaderClassNames
+{
+  return _app.imageURLLoaderClassNames;
+}
+
+- (NSArray<NSString *> *)imageDataDecoderClassNames
+{
+  return _app.imageDataDecoderClassNames;
+}
+
+- (NSArray<NSString *> *)URLRequestHandlerClassNames
+{
+  return _app.URLRequestHandlerClassNames;
+}
+
+- (NSDictionary<NSString *, Class<RCTComponentViewProtocol>> *)thirdPartyFabricComponents
+{
+  return _app.thirdPartyFabricComponents;
+}
+
+- (NSDictionary<NSString *, id<RCTModuleProvider>> *)moduleProviders
+{
+  return _app.moduleProviders;
+}
+
+@end
+
+#pragma mark - The second host's factory
+
+/*
+ * A fatal JavaScript error in the vault's engine ends the card forms, never the app.
+ *
+ * React Native's iOS host offers each JavaScript error to its delegate first (RCTHost.mm), and the
+ * factory is that delegate. RCTReactNativeFactory does not take the offer, so the error went on to
+ * ExceptionsManager, which calls RCTFatal for a fatal one: the app ended, in release builds too.
+ * This factory takes it. On a fatal error every open form ends (the merchant's side then reports
+ * unsupported_configuration and draws no field) and only the error's name is logged: its message can
+ * carry what the customer typed. Errors that are not fatal are dropped without a log for the same
+ * reason. Android does the same through its host's exceptionHandler (VaultEngine.kt).
+ *
+ * Forms opened later start again in the same engine. React Native reports one fatal error per
+ * runtime (JsErrorHandler), so if the engine is broken for good, a later form ends through its own
+ * timeouts instead (HyperswitchVaultForm.mm: 15 seconds to open, 90 for a command).
+ *
+ * React Native marks this delegate method deprecated; 0.82 to 0.88 all still call it. Check it again
+ * before TESTED_REACT_NATIVE goes past 0.88.
+ */
+@interface HyperswitchVaultReactNativeFactory : RCTReactNativeFactory
+@end
+
+/* An error's name (TypeError, RangeError), or "Error" when it looks like anything else. */
+static NSString *SafeErrorName(NSString *_Nullable name)
+{
+  static NSCharacterSet *notLetters;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSMutableCharacterSet *letters = [NSMutableCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"];
+    notLetters = [letters invertedSet];
+  });
+  if (name.length == 0 || name.length > 40 || [name rangeOfCharacterFromSet:notLetters].location != NSNotFound) {
+    return @"Error";
+  }
+  return name;
+}
+
+@implementation HyperswitchVaultReactNativeFactory
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (void)host:(RCTHost *)host
+    didReceiveJSErrorStack:(NSArray<NSDictionary<NSString *, id> *> *)stack
+                   message:(NSString *)message
+           originalMessage:(NSString *_Nullable)originalMessage
+                      name:(NSString *_Nullable)name
+            componentStack:(NSString *_Nullable)componentStack
+               exceptionId:(NSUInteger)exceptionId
+                   isFatal:(BOOL)isFatal
+                 extraData:(NSDictionary<NSString *, id> *)extraData
+{
+  if (!isFatal) {
+    return;
+  }
+  NSLog(@"[HyperswitchVault] The card form's engine stopped: %@", SafeErrorName(name));
+  /* Called on the engine's JavaScript thread; the forms live on the main thread. */
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [HyperswitchVaultForms engineStopped];
+  });
+}
+#pragma clang diagnostic pop
+
+@end
+
 #pragma mark - The second host's delegate
 
 /*
  * What makes the second host the vault's: where its bundle is, and the one module that exists for
- * the bundle to talk to. Every other native module and view it can reach is what the app links.
+ * the bundle to talk to. Every other native module and view it can reach is what the app links
+ * (HyperswitchVaultDependencyProvider above), created only if the bundle uses it.
  */
 @interface HyperswitchVaultEngineDelegate : RCTDefaultReactNativeFactoryDelegate
 @property (nonatomic, weak) HyperswitchVaultEngine *engine;
@@ -148,7 +281,8 @@ static RCTReleaseLevel AppReleaseLevel(void)
     _running = [NSMutableArray new];
     _delegate = [HyperswitchVaultEngineDelegate new];
     _delegate.engine = self;
-    _delegate.dependencyProvider = [RCTAppDependencyProvider new];
+    _delegate.dependencyProvider =
+        [[HyperswitchVaultDependencyProvider alloc] initWithAppProvider:[RCTAppDependencyProvider new]];
   }
   return self;
 }
@@ -176,7 +310,7 @@ static RCTReleaseLevel AppReleaseLevel(void)
   RCTReactNativeFactory *factory = nil;
   @try {
     try {
-      factory = [[RCTReactNativeFactory alloc] initWithDelegate:_delegate releaseLevel:AppReleaseLevel()];
+      factory = [[HyperswitchVaultReactNativeFactory alloc] initWithDelegate:_delegate releaseLevel:AppReleaseLevel()];
     } catch (...) {
       factory = nil;
     }
