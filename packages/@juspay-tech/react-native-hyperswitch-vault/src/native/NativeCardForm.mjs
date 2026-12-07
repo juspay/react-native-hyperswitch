@@ -19,8 +19,14 @@ export const NativeFormContext = React.createContext(null);
 export const REFUSED = Object.freeze({ refused: true });
 
 let formCount = 0;
-/* Unique for every mounted form in this engine, across reloads of a screen. */
-const newFormId = () => `vault-form-${Date.now().toString(36)}-${(formCount += 1)}`;
+/*
+ * Unique for every mounted form. Native code keeps one list of open forms for the whole app process
+ * (VaultForms), and an app can run more than one React engine, each with its own counter: the random
+ * part keeps two engines from making the same id in the same millisecond, which would close the
+ * first form. Not a secret, so Math.random is enough.
+ */
+export const newFormId = () =>
+  `vault-form-${Date.now().toString(36)}-${(formCount += 1)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export const NativeCardForm = React.forwardRef(function NativeCardForm(
   { forms, onGiveUp, children, ...props },

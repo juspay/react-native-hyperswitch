@@ -29,7 +29,7 @@
 import * as React from 'react';
 /* The chooser, not the plain implementation: a form made here takes the native path when it can. */
 import { CardForm as CardFormImpl } from './native/choosers.mjs';
-import { tokenizeIncompleteFieldSet, incompleteFieldSetMessage } from './VaultResult.bs.js';
+import { forwardingHandle } from './native/handle.mjs';
 
 const EVENTS = ['ready', 'change'];
 
@@ -73,19 +73,15 @@ export function createCardForm(config = {}) {
     );
   Form.displayName = 'CardForm';
 
+  /* The same calls as <CardForm>'s own handle, with the same answer when nothing is mounted. */
+  const forward = forwardingHandle(() => ref.current);
+
   return {
     Form,
     /* The only route to a token. Refuses, never throws, when nothing is mounted. */
-    tokenize: () =>
-      ref.current
-        ? ref.current.tokenize()
-        : Promise.resolve(tokenizeIncompleteFieldSet(incompleteFieldSetMessage)),
-    reset: () => {
-      if (ref.current) ref.current.reset();
-    },
-    focus: (field) => {
-      if (ref.current) ref.current.focus(field);
-    },
+    tokenize: forward.tokenize,
+    reset: forward.reset,
+    focus: forward.focus,
     /* The last card-free snapshot, or null before the form has emitted. */
     getState: () => latest,
     /*

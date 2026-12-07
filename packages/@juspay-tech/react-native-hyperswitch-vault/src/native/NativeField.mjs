@@ -14,6 +14,19 @@ import { fieldOut, read } from './out.mjs';
 /* The native view fills the width its parent gives it, as the plain field's outer view does. */
 const fill = { width: '100%' };
 
+/*
+ * A touch on the field is the field's, as a TextInput's is. On Android the app's engine sees the
+ * touch land on this view (HyperswitchVaultFieldViewManager: interceptsTouchEvent), and React Native
+ * then asks the views under the finger, innermost first, which one takes it. Without an answer here
+ * it would go to the nearest Pressable or Touchable above the form, and a form wrapped in
+ * <TouchableWithoutFeedback onPress={Keyboard.dismiss}> would close the keyboard the field just
+ * opened. The field takes the touch and gives it up when asked, so a ScrollView still scrolls.
+ * The typing itself happens in the vault's engine; this only decides who in the app's engine owns
+ * the touch.
+ */
+const claimTouch = () => true;
+const releaseTouch = () => true;
+
 export const NativeField = React.forwardRef(function NativeField({ context, elementType, ...props }, ref) {
   const { forms, formId } = context;
 
@@ -88,6 +101,8 @@ export const NativeField = React.forwardRef(function NativeField({ context, elem
     elementType,
     settings,
     onFieldEvent,
+    onStartShouldSetResponder: claimTouch,
+    onResponderTerminationRequest: releaseTouch,
     style: [fill, placement, { height }],
   });
 });

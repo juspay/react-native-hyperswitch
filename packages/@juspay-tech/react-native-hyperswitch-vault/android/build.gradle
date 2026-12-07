@@ -94,6 +94,8 @@ android {
     minSdkVersion getExtOrIntegerDefault("minSdkVersion")
     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
     buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", isNewArchitectureEnabled().toString()
+    /* Applied to the app's release build: keeps the packages VaultEngine finds by class name. */
+    consumerProguardFiles "proguard-rules.pro"
   }
 
   buildFeatures {

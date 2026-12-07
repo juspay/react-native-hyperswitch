@@ -14,7 +14,6 @@
  * now `<CardCVCField savedCard={...} />` inside `<CardForm>`, as it is on the web.
  */
 
-import { make as HyperswitchVaultFormImpl } from './HyperswitchVaultForm.bs.js';
 import {
   CardForm as CardFormChooser,
   CardNumberField as CardNumberFieldChooser,
@@ -37,8 +36,11 @@ export const CardExpiryField = CardExpiryFieldChooser;
 export const CardCVCField = CardCVCFieldChooser;
 export const CardholderNameField = CardholderNameFieldChooser;
 
-/* The ready-made form: the same provider with the four fields laid out by the library. */
-export const HyperswitchVaultForm = HyperswitchVaultFormImpl;
+/*
+ * Deliberately NOT exported: the ready-made HyperswitchVaultForm (src/HyperswitchVaultForm.res). It
+ * draws the plain fields, so in an app's own engine the card would be typed in the app's JavaScript.
+ * The code stays in the package; only the root does not expose it.
+ */
 
 /*
  * The imperative spelling of <CardForm>, for callers who want to hold the form in a variable and

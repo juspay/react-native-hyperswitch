@@ -231,6 +231,24 @@ test('rule: when the native path cannot run, the reason names the app\'s setup',
   assert.match(NO_NATIVE_MODULE, /\/jest/, 'points unit tests at the Jest mock');
 });
 
+test('form id: two engines in one app never make the same id, even in the same millisecond', async () => {
+  const one = await import('../src/native/NativeCardForm.mjs');
+  /* A second copy of the module is a second engine: its own counter, starting where the first did. */
+  const two = await import('../src/native/NativeCardForm.mjs?engine=two');
+  const now = Date.now;
+  Date.now = () => 1_800_000_000_000;
+  try {
+    const first = one.newFormId();
+    const second = two.newFormId();
+    assert.notEqual(first, second);
+    assert.match(first, /^vault-form-[0-9a-z]+-1-[0-9a-z]+$/);
+    const many = new Set(Array.from({ length: 1000 }, one.newFormId));
+    assert.equal(many.size, 1000, 'one engine, one millisecond, no repeats');
+  } finally {
+    Date.now = now;
+  }
+});
+
 test('refusing form: every tokenize is refused with unsupported_configuration and the reason; nothing throws', async () => {
   const handle = refusingHandle(STOPPED);
   const first = await handle.tokenize();

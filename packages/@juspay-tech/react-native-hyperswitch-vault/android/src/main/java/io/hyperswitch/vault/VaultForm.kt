@@ -62,7 +62,7 @@ internal class VaultForm(
     /* An engine that cannot start ends the form before it mounts; the merchant's side reports it. */
     val engine = VaultEngine.get(activity.application) ?: return fail(ENGINE_UNAVAILABLE)
     this.engine = engine
-    if (engine.failed) return fail(ENGINE_STOPPED)
+    /* After an earlier fatal error this starts on a new instance (VaultEngine.failureListeners). */
     engine.onFailure(onEngineFailure)
     engine.follow(activity)
     /* The hidden root is never put on screen, so it does not need the Activity as its context. */

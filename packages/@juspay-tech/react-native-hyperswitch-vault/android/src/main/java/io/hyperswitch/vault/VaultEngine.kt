@@ -26,7 +26,6 @@ import com.facebook.react.shell.MainReactPackage
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 
 /*
@@ -54,8 +53,11 @@ internal class VaultEngine private constructor(private val application: Applicat
    * the owner is found by asking each root for its tag WHEN THE EVENT ARRIVES. The tag cannot be
    * the key of a map filled in at creation: React Native gives a root its tag only once it has
    * started, which is after start() returns.
+   *
+   * Main thread only: start() and stop() are called there (the forms module and the view manager
+   * both run on it), and deliver() posts its lookup there.
    */
-  private val running = CopyOnWriteArrayList<VaultSurface>()
+  private val running = mutableListOf<VaultSurface>()
 
   private val followed: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap())
   /* The followed Activities in front now (two at once in split screen or multi-window). */
@@ -64,16 +66,28 @@ internal class VaultEngine private constructor(private val application: Applicat
   private var owner: WeakReference<Activity>? = null
   private val main = Handler(Looper.getMainLooper())
 
-  /* Set once, if the engine throws. Every open form is told, and new forms fail at once. */
-  @Volatile
-  var failed = false
-    private set
+  /*
+   * The open forms, told when the engine throws. React Native then shuts the instance down
+   * (ReactHostImpl.handleHostException) and makes a new one the next time a root starts, so only the
+   * forms open at that moment end: a form opened later starts on the new instance. One fatal error
+   * does not turn the card fields off until the app is killed, and an error that keeps repeating
+   * costs one try per form.
+   */
   private val failureListeners = Collections.newSetFromMap(WeakHashMap<() -> Unit, Boolean>())
+
+  /*
+   * True once React Native has shut an instance down: it forgets the host's Activity as it does
+   * (ReactHostImpl's destroy clears its current Activity), and the new instance would neither draw
+   * nor show a keyboard. The next follow() hands the Activity over again.
+   */
+  @Volatile
+  private var activityForgotten = false
 
   val reactHost: ReactHost = createReactHost()
 
   init {
     application.registerActivityLifecycleCallbacks(this)
+    reactHost.addBeforeDestroyListener { activityForgotten = true }
   }
 
   /* ---- roots ---- */
@@ -123,7 +137,6 @@ internal class VaultEngine private constructor(private val application: Applicat
   private fun fail(error: Exception) {
     /* The class only. An exception's message can carry what the customer typed. */
     Log.e(TAG, "The card form's engine stopped: ${error.javaClass.simpleName}")
-    failed = true
     val listeners = synchronized(failureListeners) { failureListeners.toList() }
     main.post { listeners.forEach { it() } }
   }
@@ -135,12 +148,13 @@ internal class VaultEngine private constructor(private val application: Applicat
    * shows a keyboard. The Activity is read when a form or a field asks, never kept beyond its life.
    */
   fun follow(activity: Activity) {
-    if (!followed.add(activity)) return
+    if (!followed.add(activity) && !activityForgotten) return
     resume(activity)
   }
 
   /* The host now follows `activity`: the last followed Activity to come to the front owns it. */
   private fun resume(activity: Activity) {
+    activityForgotten = false
     resumed.add(activity)
     owner = WeakReference(activity)
     reactHost.onHostResume(activity, activity as? DefaultHardwareBackBtnHandler)

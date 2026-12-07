@@ -19,9 +19,6 @@ internal object VaultProtocol {
   const val FORM_MOUNTED = "VAULT_FORM_MOUNTED"
   const val FORM_ERROR = "VAULT_FORM_ERROR"
   const val COMMAND_RESULT = "VAULT_COMMAND_RESULT"
-
-  /* The lowest React Native minor version the bundle is built for. */
-  const val MIN_REACT_NATIVE_MINOR = 82
 }
 
 /* Receives the events of one React root in the vault's engine. Called on the main thread. */

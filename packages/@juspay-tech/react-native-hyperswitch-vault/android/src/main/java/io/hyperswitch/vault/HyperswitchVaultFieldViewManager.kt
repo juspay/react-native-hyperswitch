@@ -136,7 +136,6 @@ class VaultFieldView(private val reactContext: ThemedReactContext) :
     /* The form reports a missing bundle or a stopped engine; its fields just stay empty. */
     if (!VaultEngine.isBundled(activity)) return
     val engine = VaultEngine.get(activity.application) ?: return
-    if (engine.failed) return
     engine.follow(activity)
 
     val started = engine.start(reactContext, VaultProtocol.FIELD_ROOT, propsOf(formId, elementType, settings), events)
@@ -173,12 +172,18 @@ class VaultFieldView(private val reactContext: ThemedReactContext) :
    */
   override fun requestLayout() {
     super.requestLayout()
-    post(measureAndLayout)
+    scheduleMeasure()
   }
 
   override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
     super.onSizeChanged(width, height, oldWidth, oldHeight)
-    if (width != oldWidth) post(measureAndLayout)
+    if (width != oldWidth) scheduleMeasure()
+  }
+
+  /* One pending measure at most: the vault's views ask for a layout on every keystroke. */
+  private fun scheduleMeasure() {
+    removeCallbacks(measureAndLayout)
+    post(measureAndLayout)
   }
 
   private val measureAndLayout = Runnable {
@@ -191,7 +196,14 @@ class VaultFieldView(private val reactContext: ThemedReactContext) :
     child.layout(0, 0, width, child.measuredHeight)
   }
 
-  /* From the field's root, on the main thread: on to the merchant's engine as this view's event. */
+  /*
+   * From the field's root, on the main thread: on to the merchant's engine as this view's event.
+   * getEventDispatcherForReactTag is deprecated on 0.88, but its replacement there,
+   * getEventDispatcher(context), does not exist on 0.82, and the other spelling,
+   * getEventDispatcher(context, uiManagerType), is deprecated on 0.88 as well. This one works on
+   * every version from 0.82 to 0.88.
+   */
+  @Suppress("DEPRECATION")
   private fun onEvent(name: String, payloadJson: String) {
     UIManagerHelper.getEventDispatcherForReactTag(reactContext, id)
       ?.dispatchEvent(FieldEvent(UIManagerHelper.getSurfaceId(this), id, name, payloadJson))

@@ -74,17 +74,6 @@ const CardExpiryField = field('cardExpiry', 'MM / YY', 'CardExpiryField');
 const CardCVCField = field('cardCvc', 'CVC', 'CardCVCField');
 const CardholderNameField = field('cardholderName', 'Name on card', 'CardholderNameField');
 
-const HyperswitchVaultForm = React.forwardRef(function HyperswitchVaultForm(props, ref) {
-  return React.createElement(
-    CardForm,
-    { ...props, ref },
-    React.createElement(CardNumberField),
-    React.createElement(CardExpiryField),
-    React.createElement(CardCVCField)
-  );
-});
-HyperswitchVaultForm.displayName = 'HyperswitchVaultForm';
-
 const quietEvents = () => () => {};
 
 function createCardForm(config) {
@@ -104,7 +93,6 @@ module.exports = {
   CardExpiryField,
   CardCVCField,
   CardholderNameField,
-  HyperswitchVaultForm,
   createCardForm,
   createDetachedCardForm,
   mockTokenizeResult,

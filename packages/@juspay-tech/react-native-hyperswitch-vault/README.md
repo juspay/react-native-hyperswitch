@@ -87,8 +87,7 @@ if (result?.status === 'success') {
 ```
 
 Unconfigured, a field renders a complete input: placeholder, floating label, brand mark, CVC glyph,
-error tint. Composed fields print no error text — it arrives on `onChange` as `error`, for you to
-place; the ready-made `HyperswitchVaultForm` prints it.
+error tint. Fields print no error text — it arrives on `onChange` as `error`, for you to place.
 
 `tokenize()` takes no arguments and moves no money. A premature press answers `validation_error` or
 `incomplete_field_set` with **no network request**; `onChange` gives you `canSubmit` as they type.
@@ -273,7 +272,7 @@ analogue. Per-field looks use `styles` slots (`root`, `container`, `input`, `pla
 | `placeholder` | all | any string; `''` renders none | the locale's, or the web's `1234 1234 1234 1234` / `123` |
 | `label` | all | any string; `''` renders none | the locale's |
 | `labelBehavior` | all | `'above' \| 'floating' \| 'never'` | `appearance.labels`, else `'floating'` |
-| `errorDisplay` | all | `'none' \| 'colorOnly' \| 'inline'` | `'colorOnly'` composed, `'inline'` ready-made |
+| `errorDisplay` | all | `'none' \| 'colorOnly' \| 'inline'` | `'colorOnly'` |
 | `cardBrandIcon` | card number | `'standard' \| 'hidden' \| 'animated' \| 'hideGeneric'` | `appearance.variables.cardBrandIcon`, else `'standard'` |
 | `cvcIcon` | CVC | `'hidden' \| 'default'` | `'default'` |
 | `savedCard` | CVC, under `options` | `{token, brand}` | none |

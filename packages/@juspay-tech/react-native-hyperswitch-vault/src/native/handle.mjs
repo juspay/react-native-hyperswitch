@@ -7,7 +7,8 @@
  * first effect. So the caller gets this object instead. It never changes, and each call goes to the
  * form that is mounted at that moment.
  *
- * With no form mounted, the calls refuse the way createCardForm's handle does, and never throw.
+ * With no form mounted, the calls refuse (tokenize: incomplete_field_set) and never throw.
+ * createCardForm's object uses these same calls, so the two cannot drift apart.
  */
 import {
   incompleteFieldSetMessage,

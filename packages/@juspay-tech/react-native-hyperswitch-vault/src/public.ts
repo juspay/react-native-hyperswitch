@@ -1,6 +1,5 @@
 import './jsx-global';
 import type * as React from 'react';
-import { make as RawHyperswitchVaultForm, type Props as FormPropsInternal } from './HyperswitchVaultForm.gen';
 import {
   make as RawCardForm,
   type Props as ProviderPropsInternal,
@@ -121,7 +120,6 @@ export type CardFormProps = MerchantProps<ProviderPropsInternal> & {
    */
   readonly onError?: (error: SafeVaultError) => void;
 };
-export type HyperswitchVaultFormProps = MerchantProps<FormPropsInternal>;
 
 type FieldProps<P> = Omit<P, 'onChange'> & {
   readonly onChange?: (event: VaultFieldChange) => void;
@@ -140,11 +138,12 @@ type VaultFieldComponent<P> = React.ForwardRefExoticComponent<P & React.RefAttri
 
 export type VaultFieldHandle = widgetHandle;
 export type VaultFormHandle = VaultFormHandleShape;
-export type HyperswitchVaultFormHandle = VaultFormHandleShape;
 
 export const CardForm = RawCardForm as unknown as VaultFormComponent<CardFormProps>;
-export const HyperswitchVaultForm =
-  RawHyperswitchVaultForm as unknown as VaultFormComponent<HyperswitchVaultFormProps>;
+/*
+ * Deliberately not exported: the ready-made HyperswitchVaultForm (src/HyperswitchVaultForm.res). The
+ * code stays in the package; see src/standalone-entry.mjs.
+ */
 
 export const CardNumberField = RawCardNumberField as unknown as VaultFieldComponent<CardNumberFieldProps>;
 export const CardExpiryField = RawCardExpiryField as unknown as VaultFieldComponent<CardExpiryFieldProps>;
