@@ -13,6 +13,11 @@
 #import "HyperswitchVaultForm.h"
 #import "HyperswitchVaultHostedModule.h"
 
+@interface HyperswitchVaultEngine ()
+/* `factory`'s JavaScript had a fatal error. Main thread. */
+- (void)factoryStopped:(RCTReactNativeFactory *)factory;
+@end
+
 #pragma mark - Surface
 
 @interface HyperswitchVaultSurface ()
@@ -127,9 +132,10 @@
  * carry what the customer typed. Errors that are not fatal are dropped without a log for the same
  * reason. Android does the same through its host's exceptionHandler (VaultEngine.kt).
  *
- * Forms opened later start again in the same engine. React Native reports one fatal error per
- * runtime (JsErrorHandler), so if the engine is broken for good, a later form ends through its own
- * timeouts instead (HyperswitchVaultForm.mm: 15 seconds to open, 90 for a command).
+ * Then the engine starts again from nothing (HyperswitchVaultEngine factoryStopped:): this factory,
+ * its host and its runtime go, and the next form gets a new runtime, as on Android. A runtime kept
+ * after a fatal error could not report the next one (React Native reports one per runtime,
+ * JsErrorHandler), so a later form hit by the same bug would end only through its timeouts.
  *
  * React Native marks this delegate method deprecated; 0.82 to 0.88 all still call it. Check it again
  * before TESTED_REACT_NATIVE goes past 0.88.
@@ -171,9 +177,10 @@ static NSString *SafeErrorName(NSString *_Nullable name)
     return;
   }
   NSLog(@"[HyperswitchVault] The card form's engine stopped: %@", SafeErrorName(name));
-  /* Called on the engine's JavaScript thread; the forms live on the main thread. */
+  /* Called on the engine's JavaScript thread; the forms and the engine live on the main thread. */
+  RCTReactNativeFactory *stopped = self;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [HyperswitchVaultForms engineStopped];
+    [HyperswitchVaultEngine.shared factoryStopped:stopped];
   });
 }
 #pragma clang diagnostic pop
@@ -373,6 +380,33 @@ static RCTReleaseLevel AppReleaseLevel(void)
 - (void)forget:(HyperswitchVaultSurface *)surface
 {
   [_running removeObject:surface];
+}
+
+/*
+ * After a fatal error the engine starts again from nothing, as on Android, where React Native
+ * destroys the instance and the next root gets a new one.
+ *   1. Every open form ends: the merchant's side reports unsupported_configuration, and a command
+ *      already sent is answered as delivered (unknown_outcome for a tokenize).
+ *   2. Every root of the old runtime stops and leaves the screen. Its owner's later stop does
+ *      nothing more (RCTFabricSurface stop returns when the surface is not running).
+ *   3. The factory goes. It is the only owner of its host (factory -> rootViewFactory -> reactHost;
+ *      the host's delegate and a surface's presenter are weak), and the host's dealloc invalidates
+ *      its runtime (RCTHost.mm). The next root makes a new factory, and with it a new runtime that
+ *      can report its own fatal error.
+ * A report from a factory already replaced is ignored: the forms open now belong to the new one.
+ */
+- (void)factoryStopped:(RCTReactNativeFactory *)factory
+{
+  if (factory != _factory) {
+    return;
+  }
+  [HyperswitchVaultForms engineStopped];
+  for (HyperswitchVaultSurface *surface in [_running copy]) {
+    [surface stop];
+  }
+  [_running removeAllObjects];
+  _module = nil;
+  _factory = nil;
 }
 
 - (void)deliver:(NSInteger)rootTag eventName:(NSString *)eventName payload:(NSString *)payloadJson

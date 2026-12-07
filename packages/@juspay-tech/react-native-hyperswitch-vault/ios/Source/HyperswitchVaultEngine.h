@@ -26,7 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*
  * The vault's own JavaScript engine: a second React host, started the first time a card form opens
- * and kept for the life of the app process. It runs only hyperswitch-vault-fields.bundle. The card
+ * and kept for the life of the app process, unless its JavaScript has a fatal error: then the open
+ * forms end and the next form starts a new runtime. It runs only hyperswitch-vault-fields.bundle. The card
  * number and the CVC exist in THIS engine's memory and in the text inputs it draws; the merchant's
  * engine never holds them.
  *
