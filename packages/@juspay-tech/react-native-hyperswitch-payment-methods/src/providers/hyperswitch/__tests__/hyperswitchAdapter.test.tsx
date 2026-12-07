@@ -1,11 +1,16 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { createRef } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
 
 /* The vault is an optional peer, so stand one in and record what it is handed.
    The adapter types it as `any`, so only this test pins the prop names. */
 const vaultProps: {
   form?: Record<string, any>;
   fields: Record<string, any>;
+  /* When set, the stand-in refuses like the real vault does where its native fields cannot run. */
+  refuseWith?: { code: string; message: string };
+  /* When set, the vault's tokenize(); else it answers at once. */
+  tokenize?: () => Promise<unknown>;
 } = { fields: {} };
 
 jest.mock(
@@ -15,6 +20,7 @@ jest.mock(
       Fragment,
       createElement,
       forwardRef,
+      useEffect,
       useImperativeHandle,
     } = require('react');
     const { Text } = require('react-native');
@@ -29,10 +35,24 @@ jest.mock(
     return {
       /* The adapter treats the ref as the collector, so it must resolve. */
       CardForm: forwardRef(
-        ({ children, ...rest }: Record<string, any>, ref: unknown) => {
+        ({ children, onError, ...rest }: Record<string, any>, ref: unknown) => {
           vaultProps.form = rest;
-          useImperativeHandle(ref, () => ({ tokenize: async () => ({}) }), []);
-          return createElement(Fragment, null, children);
+          useImperativeHandle(
+            ref,
+            () => ({
+              tokenize: () =>
+                vaultProps.tokenize
+                  ? vaultProps.tokenize()
+                  : Promise.resolve({}),
+            }),
+            []
+          );
+          /* The real vault reports a refusal from an effect, and draws no field. */
+          const refusal = vaultProps.refuseWith;
+          useEffect(() => {
+            if (refusal) onError?.(refusal);
+          }, [refusal, onError]);
+          return refusal ? null : createElement(Fragment, null, children);
         }
       ),
       CardNumberField: field('cardNumber'),
@@ -85,6 +105,8 @@ const session = (value: Partial<PaymentMethodsSession>) =>
 beforeEach(() => {
   vaultProps.form = undefined;
   vaultProps.fields = {};
+  vaultProps.refuseWith = undefined;
+  vaultProps.tokenize = undefined;
   registerAdapter(hyperswitchVaultAdapter);
 });
 
@@ -260,5 +282,105 @@ describe('hyperswitch adapter — the environment', () => {
     renderWith({ hyper: { publishableKey: 'pk_prd_x' } });
     await waitFor(() => expect(vaultProps.form).toBeDefined());
     expect(vaultProps.form?.environment).toBe('PROD');
+  });
+});
+
+describe('hyperswitch adapter — a vault that cannot run in this app', () => {
+  const refusal = {
+    code: 'unsupported_configuration',
+    message: "This app was not built with the vault's native card fields.",
+  };
+
+  it('passes the refusal to onError, never reports ready, and a later save gives the same code', async () => {
+    vaultProps.refuseWith = refusal;
+    const onReady = jest.fn();
+    const onError = jest.fn();
+    const ref = createRef<any>();
+    render(
+      <SessionContext.Provider value={session({})}>
+        <CardForm
+          ref={ref}
+          vaultDetails={details}
+          onReady={onReady}
+          onError={onError}
+        >
+          <CardNumberField />
+        </CardForm>
+      </SessionContext.Provider>
+    );
+
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    const reported = onError.mock.calls[0]?.[0] as {
+      code?: string;
+      message?: string;
+    };
+    expect(reported.code).toBe('unsupported_configuration');
+    expect(reported.message).toBe(refusal.message);
+    expect(onReady).not.toHaveBeenCalled();
+
+    const result = await ref.current.tokenize();
+    expect(result.status).toBe('error');
+    expect(result.error.code).toBe('unsupported_configuration');
+    expect(result.error.message).toBe(refusal.message);
+    expect(onReady).not.toHaveBeenCalled();
+  });
+
+  it('still reports ready when the vault runs', async () => {
+    const onReady = jest.fn();
+    const onError = jest.fn();
+    render(
+      <SessionContext.Provider value={session({})}>
+        <CardForm vaultDetails={details} onReady={onReady} onError={onError}>
+          <CardNumberField />
+        </CardForm>
+      </SessionContext.Provider>
+    );
+    await waitFor(() => expect(onReady).toHaveBeenCalled());
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe('hyperswitch adapter — ready, once', () => {
+  it("reports ready once when the merchant's screen re-renders with a new inline onError, even during a save", async () => {
+    let finish: (value: unknown) => void = () => {};
+    vaultProps.tokenize = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    const onReady = jest.fn();
+    const ref = createRef<any>();
+    const value = session({});
+    /* Each render passes a new inline onError, as a merchant's screen usually does. */
+    const screenWith = (attempt: number) => (
+      <SessionContext.Provider value={value}>
+        <CardForm
+          ref={ref}
+          vaultDetails={details}
+          onReady={onReady}
+          onError={() => attempt}
+        >
+          <CardNumberField />
+        </CardForm>
+      </SessionContext.Provider>
+    );
+    const view = render(screenWith(0));
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+
+    /* Pay: a save starts, and the screen re-renders (a loading state, say) while it runs. */
+    let saving: Promise<any> | undefined;
+    await act(async () => {
+      saving = ref.current.tokenize();
+    });
+    view.rerender(screenWith(1));
+    view.rerender(screenWith(2));
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    let result: any;
+    await act(async () => {
+      finish({ status: 'success', token: 'tok_once' });
+      result = await saving;
+    });
+    expect(result.status).toBe('success');
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 });

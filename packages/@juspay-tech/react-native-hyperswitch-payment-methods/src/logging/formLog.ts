@@ -17,6 +17,8 @@ export type FormProblem =
   | 'no_adapter'
   | 'invalid_vault_data'
   | 'provider_failed'
+  /* The provider cannot run in this app at all (the Hyperswitch vault's native-only fields). */
+  | 'unsupported_configuration'
   | 'detached_unsupported'
   | 'not_ready';
 
