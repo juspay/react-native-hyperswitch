@@ -1,6 +1,10 @@
 /*
  * Runtime entry for the package root. The ONLY source of runtime values for `.`.
  *
+ * The `unstable_` prefix is there because this entry also exports `createDetachedCardForm`, which
+ * is for Hyperswitch's own SDKs only (the Payment Methods SDK) and may change without notice.
+ * Merchants use `<CardForm>` and the fields.
+ *
  * `src/public.ts` is the parallel type-only surface (tsc runs with emitDeclarationOnly, so nothing
  * there executes). The two must agree; `scripts/verify-public-surface.mjs` fails the build if they
  * drift.

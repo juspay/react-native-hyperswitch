@@ -8,7 +8,7 @@
  * a runtime.
  *
  * SAME OBJECTS. Every export below is the root entry's component, re-exported — not a copy and not
- * a second bundle. Rollup keeps `./standalone-entry.mjs` external and rewrites it to `./index.js`,
+ * a second bundle. Rollup keeps `./unstable_standalone-entry.mjs` external and rewrites it to `./index.js`,
  * so `dist/esm/host.js` is a handful of re-export lines over `dist/esm/index.js`. That is what makes
  * `require(PKG + '/host').CardNumberField === require(PKG).CardNumberField` hold, and it is what
  * keeps a single `VaultWidgetContext` in the app: a field imported from one entry registers with a
@@ -24,4 +24,4 @@ export {
   CardExpiryField,
   CardCVCField,
   CardholderNameField,
-} from './standalone-entry.mjs';
+} from './unstable_standalone-entry.mjs';
