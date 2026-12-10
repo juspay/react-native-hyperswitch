@@ -75,14 +75,18 @@ export function createCardField<P extends FieldProps = FieldProps>(
       []
     );
 
+    /* This field, to its form: a second field of the type can go without taking its place,
+       or its last report. */
+    const owner = useRef<object>({}).current;
+
     const reportChange = ctx?.reportChange;
     const handleChange = useCallback(
       (change: FieldChange) => {
-        reportChange?.(change);
+        reportChange?.(change, owner);
         logRef.current?.fieldChanged(change);
         onChangeRef.current?.(change);
       },
-      [reportChange]
+      [reportChange, owner]
     );
 
     const placeholder =
@@ -121,8 +125,6 @@ export function createCardField<P extends FieldProps = FieldProps>(
     const savedBrand = savedCard?.paymentMethodData?.card?.cardNetwork;
     const registerField = ctx?.registerField;
     const forgetField = ctx?.forgetField;
-    /* This field, to its form: a second field of the type can go without taking its place. */
-    const owner = useRef<object>({}).current;
     useEffect(() => {
       registerField?.(
         elementType,

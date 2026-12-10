@@ -14,6 +14,7 @@ import { loggingUrl } from '../logging/loggingUrl';
 import type { HyperswitchConfiguration } from './config';
 import type {
   Appearance,
+  CardDetails,
   CardFormInstance,
   FormStatus,
   TokenizeResult,
@@ -48,6 +49,20 @@ function failing<T>(
     log.failed(problem(error));
     throw error;
   }
+}
+
+/* The vault reports the card's details with every change of its form, mostly
+   unchanged (a CVC typed changes none of them): only a change is news to the
+   form's listeners. A detail not known yet and one known to be null read the same. */
+function sameDetails(
+  a: Partial<CardDetails>,
+  b: Partial<CardDetails>
+): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys as Set<keyof CardDetails>) {
+    if ((a[key] ?? null) !== (b[key] ?? null)) return false;
+  }
+  return true;
 }
 
 function createCardForm(
@@ -95,7 +110,9 @@ function createCardForm(
       environment: config?.environment,
       customEndpoints: config?.customEndpoints,
       onCardDetails: (details) => {
-        core.details = { ...core.details, ...details };
+        const next = { ...core.details, ...details };
+        if (sameDetails(core.details, next)) return;
+        core.details = next;
         core.notify();
       },
     })

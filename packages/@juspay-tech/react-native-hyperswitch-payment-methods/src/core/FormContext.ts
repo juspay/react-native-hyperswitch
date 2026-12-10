@@ -22,7 +22,8 @@ export interface FormContextValue {
   unstyled?: boolean;
   tokenize: (providerData?: unknown) => Promise<TokenizeResult>;
 
-  reportChange: (change: FieldChange) => void;
+  /* `owner` as for registerField below. */
+  reportChange: (change: FieldChange, owner?: object) => void;
 
   /* `owner` names the field (any object, the same for its whole life), so that
      a second field of the type can go without taking the first one's place. */

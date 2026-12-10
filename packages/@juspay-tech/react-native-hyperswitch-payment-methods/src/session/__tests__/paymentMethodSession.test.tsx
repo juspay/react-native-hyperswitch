@@ -216,11 +216,56 @@ describe('hyper.initPaymentMethodSession', () => {
     });
   });
 
+  it('tells the form about card details only when they change', async () => {
+    let context: CollectorContext | undefined;
+    const base = createMockAdapter({ vaultType: 'vgs' });
+    cleanups.push(
+      registerAdapter({
+        ...base,
+        createCollector: async (vaultData, given) => {
+          context = given;
+          return base.createCollector!(vaultData);
+        },
+      })
+    );
+    const hyper = await Hyperswitch.init({ publishableKey: 'pk_test' });
+    const session = await hyper.initPaymentMethodSession({
+      vaultDetails: details(),
+    });
+    const cardForm = session.createCardForm();
+    const core = coreOf(cardForm)!;
+    await waitFor(() => expect(core.status).toBe('ready'));
+    let notified = 0;
+    cleanups.push(
+      core.subscribe(() => {
+        notified += 1;
+      })
+    );
+
+    const none = {
+      bin: null,
+      extendedBin: null,
+      last4: null,
+      brand: null,
+      expiryMonth: null,
+      expiryYear: null,
+    };
+    /* The vault's first report: nothing known yet, as before it. */
+    act(() => context!.onCardDetails(none));
+    expect(notified).toBe(0);
+    act(() => context!.onCardDetails({ ...none, bin: '424242' }));
+    expect(notified).toBe(1);
+    /* A CVC typed: the vault's form changed, its card details did not. */
+    act(() => context!.onCardDetails({ ...none, bin: '424242' }));
+    expect(notified).toBe(1);
+    expect(core.details.bin).toBe('424242');
+  });
+
   /* Each in a React root of its own, as the native SDK draws its fields: when a field is drawn
      again, the old one can go after the new one came, and must not take the new one with it. */
   describe('two fields of one type, in separate roots', () => {
-    async function twoCvcFields() {
-      installMock({ vaultType: 'vgs' });
+    async function twoCvcFields(options: MockAdapterOptions = {}) {
+      installMock({ vaultType: 'vgs', ...options });
       const hyper = await Hyperswitch.init({ publishableKey: 'pk_test' });
       const session = await hyper.initPaymentMethodSession({
         vaultDetails: details(),
@@ -244,6 +289,23 @@ describe('hyper.initPaymentMethodSession', () => {
       }
     );
 
+    it.each(['newer', 'older'] as const)(
+      'keeps the state the one that stays reported when the %s one goes',
+      async (goes) => {
+        const { cardForm, older, newer } = await twoCvcFields({
+          fieldState: { empty: false, valid: true },
+        });
+        await waitFor(() =>
+          expect(coreOf(cardForm)!.fields.cardCvc).toBeDefined()
+        );
+        await act(async () => (goes === 'newer' ? newer : older).unmount());
+        expect(coreOf(cardForm)!.fields.cardCvc).toMatchObject({
+          elementType: 'cardCvc',
+          complete: true,
+        });
+      }
+    );
+
     it('forgets the type once its last field goes', async () => {
       const { cardForm, older, newer } = await twoCvcFields();
       await act(async () => {
@@ -251,6 +313,7 @@ describe('hyper.initPaymentMethodSession', () => {
         older.unmount();
       });
       expect(coreOf(cardForm)!.mounted.cardCvc).toBeUndefined();
+      expect(coreOf(cardForm)!.fields.cardCvc).toBeUndefined();
     });
   });
 });

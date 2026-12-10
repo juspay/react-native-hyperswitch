@@ -22,12 +22,15 @@ function track(formId: FormId, done: Promise<void>): void {
   const waiting = applying.get(formId) ?? new Set<Promise<void>>();
   applying.set(formId, waiting);
   waiting.add(done);
-  done.then(() => {
+  /* Settled either way: a failed update is answered as failed (run awaits it), and
+     must not hold every later tokenize of the form, or go unhandled. */
+  const settled = () => {
     waiting.delete(done);
     if (waiting.size === 0 && applying.get(formId) === waiting) {
       applying.delete(formId);
     }
-  });
+  };
+  done.then(settled, settled);
 }
 
 /* The tokenize under way, per form. A request stays bound to the card it was
@@ -40,7 +43,8 @@ const tokenizing = new Map<FormId, Promise<Outcome>>();
 async function updatesOnScreen(formId: FormId): Promise<void> {
   const waiting = applying.get(formId);
   if (!waiting || waiting.size === 0) return;
-  await Promise.all([...waiting]);
+  /* For each to settle, not to succeed: a failed update was answered on its own. */
+  await Promise.all([...waiting].map((done) => done.catch(() => undefined)));
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
