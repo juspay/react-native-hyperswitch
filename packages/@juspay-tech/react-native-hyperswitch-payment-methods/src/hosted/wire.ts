@@ -70,13 +70,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/* The rule a shape gives `key`: its own entry only. A plain lookup would also
+   find what every object inherits (constructor, toString, __proto__) and let
+   those names through. */
+function ruleFor(
+  shape: { readonly [key: string]: Shape },
+  key: string
+): Shape | undefined {
+  return Object.prototype.hasOwnProperty.call(shape, key)
+    ? shape[key]
+    : undefined;
+}
+
 function pick(value: unknown, shape: Shape): unknown {
   if (shape === true) return value;
   if (!isRecord(value)) return undefined;
 
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(value)) {
-    const allowed = shape[key] ?? shape['*'];
+    const allowed = ruleFor(shape, key) ?? ruleFor(shape, '*');
     if (allowed !== undefined) out[key] = pick(inner, allowed);
   }
   return out;

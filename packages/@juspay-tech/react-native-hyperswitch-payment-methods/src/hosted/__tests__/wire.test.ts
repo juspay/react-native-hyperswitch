@@ -63,6 +63,22 @@ describe('what may leave the engine', () => {
     expect(JSON.stringify(sent)).not.toContain(PAN);
   });
 
+  it('allows only the names a rule lists, not the ones every object inherits', () => {
+    /* JSON.parse makes __proto__ an own key, as a payload from outside could. */
+    const inherited = `"constructor":{"value":"${PAN}"},"toString":"${PAN}","hasOwnProperty":{},"__proto__":{"value":"${PAN}"}`;
+    const payload = JSON.parse(
+      `{"elementType":"cardForm","fields":{"cardNumber":{"elementType":"cardNumber",${inherited}}},${inherited}}`
+    ) as object;
+
+    const sent = toWire(FormEvent.Change, payload);
+
+    expect(sent).toEqual({
+      elementType: 'cardForm',
+      fields: { cardNumber: { elementType: 'cardNumber' } },
+    });
+    expect(JSON.stringify(sent)).not.toContain(PAN);
+  });
+
   it('keeps only the message of an error, never the thing that failed', () => {
     expect(
       toWire(FormEvent.Error, {
