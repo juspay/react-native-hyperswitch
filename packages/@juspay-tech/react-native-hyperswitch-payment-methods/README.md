@@ -278,8 +278,10 @@ BIN, last four, brand and expiry. An absent member is an absent key, never `unde
 | `unknown_outcome`          | `api_error`        | the request threw, timed out, or was aborted — reconcile before retrying |
 | `tokenization_failed`      | `api_error`        | the provider refused, answered unreadably, or failed to initialise   |
 
-Two `tokenize()` calls at once share one request. A `tokenize()` that has had no answer after 60
-seconds is answered `unknown_outcome`: the card may or may not have been saved.
+Two `tokenize()` calls at once share one request. With the Hyperswitch vault, a `tokenize()` that
+has had no answer after 60 seconds is answered `unknown_outcome`: the card may or may not have been
+saved. Other vaults (VGS, Skyflow, Basis Theory, Evervault) have no such limit here: their
+`tokenize()` answers when their own SDK does.
 
 ## Events
 

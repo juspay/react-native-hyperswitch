@@ -2,7 +2,7 @@ import { describe, it, expect, jest } from '@jest/globals';
 import { createFormSession, TOKENIZE_TIMEOUT_MS } from '../formSession';
 import type { ProviderAdapter } from '../ProviderAdapter';
 import { errorResult } from '../results';
-import type { TokenizeResult } from '../types';
+import type { TokenizeResult, VaultType } from '../types';
 
 const success: TokenizeResult = {
   status: 'success',
@@ -14,10 +14,11 @@ const errorOf = (result: TokenizeResult) =>
   result.status === 'success' ? undefined : result.error;
 
 function fakeAdapter(
-  tokenize: ProviderAdapter['tokenize'] = async () => success
+  tokenize: ProviderAdapter['tokenize'] = async () => success,
+  vaultType: VaultType = 'vgs'
 ): ProviderAdapter {
   return {
-    vaultType: 'vgs',
+    vaultType,
     validateVaultData: (raw) => raw,
     Host: () => null,
     Field: () => null,
@@ -106,12 +107,12 @@ describe('createFormSession', () => {
     expect(session.status).toBe('ready');
   });
 
-  it('answers every call in time, even when the vault gives each one its same stuck request', async () => {
+  it('answers every Hyperswitch vault call in time, even when the vault gives each one its same stuck request', async () => {
     jest.useFakeTimers();
     try {
       const vault = joiningVault(() => new Promise<TokenizeResult>(() => {}));
       const tokenize = jest.fn(vault.tokenize);
-      const session = createFormSession(fakeAdapter(tokenize));
+      const session = createFormSession(fakeAdapter(tokenize, 'hyperswitch'));
       session.attachCollector({});
 
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -136,7 +137,7 @@ describe('createFormSession', () => {
     try {
       const vaultTimeoutMs = TOKENIZE_TIMEOUT_MS - 15_000;
       const vaultTimedOut = errorResult(
-        'vgs',
+        'hyperswitch',
         'unknown_outcome',
         'The vault did not respond in time; the outcome is unknown.'
       );
@@ -147,7 +148,9 @@ describe('createFormSession', () => {
             )
           : Promise.resolve(success)
       );
-      const session = createFormSession(fakeAdapter(vault.tokenize));
+      const session = createFormSession(
+        fakeAdapter(vault.tokenize, 'hyperswitch')
+      );
       session.attachCollector({});
 
       const first = session.tokenize();
@@ -161,6 +164,44 @@ describe('createFormSession', () => {
       jest.useRealTimers();
     }
   });
+
+  it.each(['vgs', 'skyflow', 'basis_theory', 'evervault'] as const)(
+    "leaves the %s vault's tokenize to answer in its own time, past the Hyperswitch limit",
+    async (vaultType) => {
+      jest.useFakeTimers();
+      try {
+        const slowMs = TOKENIZE_TIMEOUT_MS + 30_000;
+        const answer: TokenizeResult = { ...success, vaultType };
+        const session = createFormSession(
+          fakeAdapter(
+            () =>
+              new Promise<TokenizeResult>((resolve) =>
+                setTimeout(() => resolve(answer), slowMs)
+              ),
+            vaultType
+          )
+        );
+        session.attachCollector({});
+
+        let settled = false;
+        const call = session.tokenize().then((result) => {
+          settled = true;
+          return result;
+        });
+        jest.advanceTimersByTime(TOKENIZE_TIMEOUT_MS);
+        for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+        expect(settled).toBe(false);
+        expect(session.status).toBe('tokenizing');
+
+        jest.advanceTimersByTime(slowMs - TOKENIZE_TIMEOUT_MS);
+        expect(await call).toBe(answer);
+        expect(session.status).toBe('ready');
+        expect(jest.getTimerCount()).toBe(0);
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
 });
 
 /* Like the Hyperswitch vault: a tokenize made while its request runs gets

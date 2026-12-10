@@ -4,7 +4,7 @@ import { act, render } from '@testing-library/react-native';
 import { createMockAdapter } from '../../__fixtures__/mockAdapter';
 import type { ProviderAdapter } from '../../core/ProviderAdapter';
 import { errorResult } from '../../core/results';
-import type { TokenizeResult } from '../../core/types';
+import type { TokenizeResult, VaultType } from '../../core/types';
 import { registerAdapter } from '../../providers/registry';
 import type { HostBridge, RawCommand } from '../bridge';
 import { TOKENIZE_TIMEOUT_MS } from '../../core/formSession';
@@ -24,7 +24,7 @@ const FORM_ID = 'form-timeout';
 const FORM_TAG = 7;
 const success: TokenizeResult = {
   status: 'success',
-  vaultType: 'vgs',
+  vaultType: 'hyperswitch',
   data: { tokens: { card: 'tok_second' } },
 };
 
@@ -37,7 +37,7 @@ afterEach(() => {
 /* The Hyperswitch vault ends a request at its own time limit, under ours. */
 const VAULT_LIMIT_MS = TOKENIZE_TIMEOUT_MS - 15_000;
 const vaultTimedOut = errorResult(
-  'vgs',
+  'hyperswitch',
   'unknown_outcome',
   'The vault did not respond in time; the outcome is unknown.'
 );
@@ -46,8 +46,12 @@ const vaultTimedOut = errorResult(
    gets that same request. The first request hangs, as one on a connection
    that stalls: with vaultLimitMs the vault ends it then, as the Hyperswitch
    vault does at its own limit; without it, it never ends. Later requests
-   answer at once. */
-function start({ vaultLimitMs }: { vaultLimitMs?: number } = {}) {
+   answer at once. The vault is the Hyperswitch one unless vaultType says
+   otherwise. */
+function start({
+  vaultLimitMs,
+  vaultType = 'hyperswitch',
+}: { vaultLimitMs?: number; vaultType?: VaultType } = {}) {
   jest.useFakeTimers();
   const vault = { requests: 0 };
   let inFlight: Promise<TokenizeResult> | undefined;
@@ -59,7 +63,7 @@ function start({ vaultLimitMs }: { vaultLimitMs?: number } = {}) {
             setTimeout(() => resolve(vaultTimedOut), vaultLimitMs);
           }
         });
-  const base = createMockAdapter({ vaultType: 'vgs' });
+  const base = createMockAdapter({ vaultType });
   const adapter: ProviderAdapter = {
     ...base,
     tokenize: () => {
@@ -96,7 +100,7 @@ function start({ vaultLimitMs }: { vaultLimitMs?: number } = {}) {
         protocolVersion: PROTOCOL_VERSION,
         formId: FORM_ID,
         hyper: { publishableKey: 'pk_snd_1' },
-        vaultDetails: { vaultType: 'vgs', vaultData: {} },
+        vaultDetails: { vaultType, vaultData: {} },
       }}
       rootTag={FORM_TAG}
       bridge={bridge}
@@ -147,7 +151,7 @@ function start({ vaultLimitMs }: { vaultLimitMs?: number } = {}) {
   };
 }
 
-describe('a tokenize the vault never answers', () => {
+describe('a Hyperswitch vault tokenize the vault never answers', () => {
   it('is answered unknown_outcome in time, with the call that joined it', async () => {
     const form = start();
     await form.ready();
@@ -233,5 +237,24 @@ describe('a tokenize the vault never answers', () => {
     await form.wait(TOKENIZE_TIMEOUT_MS);
     expect(form.repliesTo('t2')).toBe(1);
     expect(form.replyTo('t2')?.result).toMatchObject({ status: 'success' });
+  });
+});
+
+describe('another vault, whose SDK may take longer', () => {
+  it('is not answered at the Hyperswitch limit, only when its own vault answers', async () => {
+    const vaultAnswersMs = TOKENIZE_TIMEOUT_MS + 30_000;
+    const form = start({ vaultType: 'vgs', vaultLimitMs: vaultAnswersMs });
+    await form.ready();
+    await form.send({ commandId: 't1', name: 'tokenize' });
+
+    await form.wait(TOKENIZE_TIMEOUT_MS);
+    expect(form.replyTo('t1')).toBeUndefined();
+
+    await form.wait(vaultAnswersMs - TOKENIZE_TIMEOUT_MS);
+    expect(form.repliesTo('t1')).toBe(1);
+    expect(form.replyTo('t1')?.result).toMatchObject({
+      error: { message: expect.stringMatching(/did not respond in time/) },
+    });
+    expect(form.vault.requests).toBe(1);
   });
 });
