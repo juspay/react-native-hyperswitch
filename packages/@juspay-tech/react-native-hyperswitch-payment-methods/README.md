@@ -116,7 +116,7 @@ configures either package:
 | `publishableKey` | **Required.** |
 | `platformPublishableKey` | Carried for parity; unused by this package. |
 | `profileId` | Carried for parity with the checkout SDK; unused by this package. |
-| `environment` | `'PROD'` (default), `'PROD_EU'`, `'SANDBOX'` or `'INTEG'`. Picks the Hyperswitch host when `customEndpoints` name no backend; a missing or unrecognised value is `PROD`. |
+| `environment` | `'PROD'` (default), `'PROD_EU'`, `'SANDBOX'` or `'INTEG'`. Picks the Hyperswitch host when `customEndpoints` name no backend; read in any case (`'sandbox'` is `SANDBOX`); a missing or unrecognised value is `PROD`. |
 | `customEndpoints` | `{commonEndpoint}` or `{overrideEndpoints: {customBackendEndpoint}}`. Wins over `environment`. It must be `https` (`http` only to localhost outside `PROD`), with no credentials, query or hash; a blank or invalid one fails the session instead of falling back to a default host. |
 
 Already using `@juspay-tech/react-native-hyperswitch`? Its `Hyperswitch.init(...)` promise is
