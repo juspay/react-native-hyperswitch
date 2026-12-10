@@ -1,4 +1,4 @@
-import { Fragment, useEffect } from 'react';
+import { Fragment, useEffect, useImperativeHandle } from 'react';
 import { Text } from 'react-native';
 import { fieldChange } from '../core/fieldChange';
 import type { FieldChangeInput } from '../core/fieldChange';
@@ -7,7 +7,12 @@ import type {
   ProviderFieldProps,
   ProviderHostProps,
 } from '../core/ProviderAdapter';
-import type { CardDetails, TokenizeResult, VaultType } from '../core/types';
+import type {
+  CardDetails,
+  ElementType,
+  TokenizeResult,
+  VaultType,
+} from '../core/types';
 
 export interface MockAdapterOptions {
   vaultType?: VaultType;
@@ -25,6 +30,14 @@ export interface MockAdapterOptions {
   cardDetails?: Partial<CardDetails>;
 
   onTokenize?: () => void;
+
+  /* Holds tokenize open until it resolves, like a vault request in flight. */
+  tokenizeGate?: Promise<void>;
+
+  onFieldCommand?: (
+    elementType: ElementType,
+    name: 'focus' | 'blur' | 'clear'
+  ) => void;
 }
 
 export function createMockAdapter(
@@ -68,7 +81,18 @@ export function createMockAdapter(
     labelBehavior,
     errorDisplay,
     unstyled,
+    testID,
+    fieldRef,
   }: ProviderFieldProps) {
+    useImperativeHandle(
+      fieldRef,
+      () => ({
+        focus: () => options.onFieldCommand?.(elementType, 'focus'),
+        blur: () => options.onFieldCommand?.(elementType, 'blur'),
+        clear: () => options.onFieldCommand?.(elementType, 'clear'),
+      }),
+      [elementType]
+    );
     const state = options.fieldState;
     useEffect(() => {
       if (state) onChange?.(fieldChange(elementType, state));
@@ -92,6 +116,7 @@ export function createMockAdapter(
             labelBehavior,
             errorDisplay,
             unstyled,
+            testID,
           }),
         }}
       >{`mock:${elementType}`}</Text>
@@ -114,6 +139,7 @@ export function createMockAdapter(
     Field,
     tokenize: async () => {
       options.onTokenize?.();
+      await options.tokenizeGate;
       return (
         options.tokenizeResult ?? {
           status: 'success',

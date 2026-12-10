@@ -1,7 +1,8 @@
 import { createFormSession } from './formSession';
 import type { FormSession } from './formSession';
 import { mountedField, savedCardOf, withSavedCard } from './savedCard';
-import type { MountedFields } from './savedCard';
+import type { MountedField, MountedFields } from './savedCard';
+import { createFieldOwners, SOLE_OWNER } from './fieldOwners';
 import { checkConfiguration } from './savedCard';
 import { tokenizedCardOf } from './results';
 import type { ProviderAdapter } from './ProviderAdapter';
@@ -32,9 +33,15 @@ export interface FormCore {
   readonly log?: FormLog;
   subscribe(listener: () => void): () => void;
   notify(): void;
-  registerField(elementType: ElementType, options?: FieldOptions): void;
-  forgetField(elementType: ElementType): void;
-  reportChange(change: FieldChange): void;
+  registerField(
+    elementType: ElementType,
+    options?: FieldOptions,
+    owner?: object
+  ): void;
+  forgetField(elementType: ElementType, owner?: object): void;
+  /* `owner` as for registerField: a field of the type that stays keeps its own
+     last report when another one goes. */
+  reportChange(change: FieldChange, owner?: object): void;
   tokenize(providerData?: unknown): Promise<TokenizeResult>;
 }
 
@@ -49,6 +56,11 @@ export function createFormCore(
     adapter,
     readyTimeoutMs !== undefined ? { readyTimeoutMs } : {}
   );
+
+  /* Which field of each type the form goes by (core/fieldOwners.ts). */
+  const owners = createFieldOwners<MountedField>();
+  /* Each field's last report, under the same owners. */
+  const reports = createFieldOwners<FieldChange>();
 
   const core: FormCore = {
     vaultType: adapter.vaultType,
@@ -69,14 +81,25 @@ export function createFormCore(
     notify() {
       listeners.forEach((listener) => listener());
     },
-    registerField(elementType, options) {
-      core.mounted[elementType] = mountedField(elementType, options);
+    registerField(elementType, options, owner = SOLE_OWNER) {
+      core.mounted[elementType] = owners.set(
+        elementType,
+        owner,
+        mountedField(elementType, options)
+      );
     },
-    forgetField(elementType) {
-      delete core.fields[elementType];
-      delete core.mounted[elementType];
+    forgetField(elementType, owner = SOLE_OWNER) {
+      /* The field that goes takes only its own report: one of the type that stays
+         keeps its last report, so the form's next change still counts it. */
+      const reportStays = reports.remove(elementType, owner);
+      if (reportStays) core.fields[elementType] = reportStays;
+      else delete core.fields[elementType];
+      const stays = owners.remove(elementType, owner);
+      if (stays) core.mounted[elementType] = stays;
+      else delete core.mounted[elementType];
     },
-    reportChange(change) {
+    reportChange(change, owner = SOLE_OWNER) {
+      reports.set(change.elementType, owner, change);
       core.fields[change.elementType] = change;
     },
 

@@ -1,5 +1,11 @@
 import type { ComponentType, ReactNode, Ref } from 'react';
 import type {
+  CommonEndpoint,
+  HyperswitchEnvironment,
+  OverrideEndpoints,
+} from '../session/fetchVaultDetails';
+import type {
+  Appearance,
   CardBrandIconDisplay,
   CardDetails,
   CvcIconDisplay,
@@ -44,6 +50,19 @@ export interface ProviderFieldProps<Collector = unknown> {
   onBlur?: (event: FieldEvent) => void;
 
   fieldRef?: Ref<FieldHandle>;
+
+  /* Not on the public FieldProps: the payments SDK passes it through its
+     bindings so its e2e selectors reach the input. */
+  testID?: string;
+}
+
+/* What <CardForm> would have given the adapter's Host, for a form that has none. */
+export interface CollectorContext {
+  appearances: readonly Appearance[];
+  locale?: string;
+  environment?: HyperswitchEnvironment;
+  customEndpoints?: CommonEndpoint | OverrideEndpoints;
+  onCardDetails: (details: Partial<CardDetails>) => void;
 }
 
 export interface ProviderAdapter<Collector = unknown, Data = unknown> {
@@ -51,7 +70,14 @@ export interface ProviderAdapter<Collector = unknown, Data = unknown> {
 
   validateVaultData(raw: unknown): Data;
 
-  createCollector?(vaultData: Data): Promise<Collector>;
+  createCollector?(
+    vaultData: Data,
+    context?: CollectorContext
+  ): Promise<Collector>;
+
+  /* For a collector that only works while something of its own is mounted.
+     Whoever owns a detached form mounts this once, for as long as it lives. */
+  DetachedHost?: ComponentType<{ collector: Collector }>;
 
   Host: ComponentType<ProviderHostProps<Collector, Data>>;
 

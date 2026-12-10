@@ -14,6 +14,7 @@ import { loggingUrl } from '../logging/loggingUrl';
 import type { HyperswitchConfiguration } from './config';
 import type {
   Appearance,
+  CardDetails,
   CardFormInstance,
   FormStatus,
   TokenizeResult,
@@ -27,6 +28,7 @@ export interface PaymentMethodSessionOptions {
 
 export interface CreateCardFormOptions {
   appearance?: Appearance;
+  locale?: string;
   readyTimeoutMs?: number;
 }
 
@@ -49,10 +51,25 @@ function failing<T>(
   }
 }
 
+/* The vault reports the card's details with every change of its form, mostly
+   unchanged (a CVC typed changes none of them): only a change is news to the
+   form's listeners. A detail not known yet and one known to be null read the same. */
+function sameDetails(
+  a: Partial<CardDetails>,
+  b: Partial<CardDetails>
+): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys as Set<keyof CardDetails>) {
+    if ((a[key] ?? null) !== (b[key] ?? null)) return false;
+  }
+  return true;
+}
+
 function createCardForm(
   vaultDetails: VaultDetails,
   logger: Logger,
-  options: CreateCardFormOptions = {}
+  options: CreateCardFormOptions = {},
+  config?: HyperswitchConfiguration
 ): CardFormInstance {
   const log = createFormLog(logger);
   log.created();
@@ -86,21 +103,34 @@ function createCardForm(
   );
 
   log.providerStarting(options.readyTimeoutMs);
-  adapter.createCollector(data).then(
-    (collector) => {
-      core.collector = collector;
-      core.session.attachCollector(collector);
-      core.status = 'ready';
-      log.ready(collector, core.vaultType);
-      core.notify();
-    },
-    (error: unknown) => {
-      core.session.fail(error);
-      core.status = 'error';
-      log.failed('provider_failed');
-      core.notify();
-    }
-  );
+  adapter
+    .createCollector(data, {
+      appearances: core.appearances,
+      locale: options.locale,
+      environment: config?.environment,
+      customEndpoints: config?.customEndpoints,
+      onCardDetails: (details) => {
+        const next = { ...core.details, ...details };
+        if (sameDetails(core.details, next)) return;
+        core.details = next;
+        core.notify();
+      },
+    })
+    .then(
+      (collector) => {
+        core.collector = collector;
+        core.session.attachCollector(collector);
+        core.status = 'ready';
+        log.ready(collector, core.vaultType);
+        core.notify();
+      },
+      (error: unknown) => {
+        core.session.fail(error);
+        core.status = 'error';
+        log.failed('provider_failed');
+        core.notify();
+      }
+    );
 
   const instance: CardFormInstance = {
     tokenize: (providerData?: unknown): Promise<TokenizeResult> =>
@@ -167,6 +197,6 @@ export async function initPaymentMethodSession(
   return {
     vaultDetails,
     createCardForm: (formOptions?: CreateCardFormOptions) =>
-      createCardForm(vaultDetails, logger, formOptions),
+      createCardForm(vaultDetails, logger, formOptions, config),
   };
 }

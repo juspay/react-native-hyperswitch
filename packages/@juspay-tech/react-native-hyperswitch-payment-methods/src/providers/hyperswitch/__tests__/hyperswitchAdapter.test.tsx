@@ -41,7 +41,7 @@ jest.mock(
       CardholderNameField: field('cardholderName'),
     };
   },
-  { virtual: true }
+  require('../../../__fixtures__/vaultMockOptions').vaultMockOptions()
 );
 
 import { CardForm } from '../../../core/CardForm';

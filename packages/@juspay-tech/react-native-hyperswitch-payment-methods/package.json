@@ -36,6 +36,8 @@
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
+    "!**/hosted",
+    "!**/tsconfig.json",
     "!**/.*"
   ],
   "scripts": {

@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import type { ComponentType } from 'react';
 import {
   render,
   screen,
@@ -32,7 +33,7 @@ const forwarded = (elementType: string) =>
   JSON.parse(
     screen.getByTestId(`mock-field-${elementType}`).props.accessibilityValue
       .text
-  ) as { placeholder?: string; cardBrandIcon?: string };
+  ) as { placeholder?: string; cardBrandIcon?: string; testID?: string };
 
 const ready = (elementType = 'cardNumber') =>
   waitFor(() =>
@@ -108,6 +109,20 @@ describe('nested field options and top-level aliases', () => {
     await ready();
     expect(forwarded('cardNumber').cardBrandIcon).toBe('hideGeneric');
     expect(forwarded('cardCvc').cardBrandIcon).toBeUndefined();
+  });
+
+  it('passes testID through to the provider field, though it is not a public prop', async () => {
+    useMock();
+    const Untyped = CardNumberField as unknown as ComponentType<{
+      testID: string;
+    }>;
+    render(
+      <CardForm vaultDetails={details}>
+        <Untyped testID="card-number-input" />
+      </CardForm>
+    );
+    await ready();
+    expect(forwarded('cardNumber').testID).toBe('card-number-input');
   });
 
   it('does not let a placeholder or icon option leak into savedCard handling', async () => {

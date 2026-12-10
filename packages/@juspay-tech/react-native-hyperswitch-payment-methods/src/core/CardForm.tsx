@@ -84,7 +84,7 @@ type ValidatedData =
 
 const twoDigit = (value: string) => (value.length === 1 ? `0${value}` : value);
 
-function buildChange(
+export function buildChange(
   fields: Partial<Record<ElementType, FieldChange>>,
   details: Partial<CardDetails>
 ): CardFormChange {

@@ -222,11 +222,45 @@ export function exceptionValue(thrown: unknown): Record<string, string> {
   };
 }
 
-function newSessionId(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (symbol) => {
-    const random = Math.floor(Math.random() * 16);
-    return (symbol === 'x' ? random : 8 + (random % 4)).toString(16);
-  });
+/* Web Crypto's random source, where the app's JavaScript has one: on the web, in Expo, or with a
+   polyfill such as react-native-get-random-values. React Native gives none of its own. */
+interface WebCrypto {
+  getRandomValues(array: Uint8Array): Uint8Array;
+}
+
+/* A version 4 UUID that tells one session's logs apart, as web's session_id. Its bytes come from
+   crypto.getRandomValues where there is one and from Math.random where there is none: the id only
+   groups logs, it guards nothing. Both stay in this one function, which is how CodeQL
+   (js/insecure-randomness) tells a fallback from an insecure source. */
+export function newSessionId(): string {
+  const bytes = new Uint8Array(16);
+  let secure = false;
+  try {
+    const webCrypto = (globalThis as unknown as { crypto?: WebCrypto }).crypto;
+    if (webCrypto) {
+      webCrypto.getRandomValues(bytes);
+      secure = true;
+    }
+  } catch {
+    // A polyfill whose native module is missing throws: Math.random below stands in.
+  }
+  if (!secure) {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = 0x40 + (bytes[6]! % 16); // version 4
+  bytes[8] = 0x80 + (bytes[8]! % 64); // variant 10
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-');
 }
 
 /* The three points at which web's fetchApiWithLogging logs: before the request, on its answer,

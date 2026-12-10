@@ -14,6 +14,7 @@ import type {
 import { environmentOf } from '../../session/config';
 import { SessionContext } from '../../session/SessionContext';
 import { toVaultAppearance } from './appearance';
+import { spellOutBox } from './box';
 import type { HyperswitchVaultData } from './types';
 
 declare const require: (moduleId: string) => unknown;
@@ -159,13 +160,25 @@ const Field: ProviderAdapter['Field'] = ({
   onChange,
   onFocus,
   onBlur,
+  testID,
+  fieldRef,
 }) => {
   const Component = FIELD_COMPONENT[elementType] as any;
+  const vaultStyles = useMemo(
+    () =>
+      styles?.container
+        ? { ...styles, container: spellOutBox(styles.container) }
+        : styles,
+    [styles]
+  );
   if (!Component) return null;
 
   return (
     <Component
-      styles={styles}
+      /* The vault's field handle (focus, blur, clear): the one the card field's own handle calls. */
+      ref={fieldRef}
+      testID={testID}
+      styles={vaultStyles}
       placeholder={placeholder}
       label={label}
       labelBehavior={labelBehavior}
