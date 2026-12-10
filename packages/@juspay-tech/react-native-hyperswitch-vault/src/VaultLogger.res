@@ -101,17 +101,48 @@ type t = {
   mutable timeOut: option<timerId>,
 }
 
-let newSessionId = () =>
-  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"
-  ->String.split("")
-  ->Array.map(symbol =>
-    switch symbol {
-    | "x" => Math.Int.random(0, 16)->Int.toString(~radix=16)
-    | "y" => (8 + Math.Int.random(0, 4))->Int.toString(~radix=16)
-    | other => other
+// Web Crypto's random source, where the app's JavaScript has one: on the web, in Expo, or with a
+// polyfill such as react-native-get-random-values. React Native gives none of its own.
+type webCrypto
+@val @scope("globalThis") external webCrypto: Nullable.t<webCrypto> = "crypto"
+@send external getRandomValues: (webCrypto, Uint8Array.t) => unit = "getRandomValues"
+
+// A version 4 UUID that tells one session's logs apart, as web's session_id. Its bytes come from
+// crypto.getRandomValues where there is one and from Math.random where there is none: the id only
+// groups logs, it guards nothing. As the Payment Methods SDK's newSessionId (logger.ts).
+let newSessionId = () => {
+  let bytes = Uint8Array.fromLength(16)
+  let secure = switch webCrypto->Nullable.toOption {
+  | Some(api) =>
+    try {
+      api->getRandomValues(bytes)
+      true
+    } catch {
+    // A polyfill whose native module is missing throws: Math.random below stands in.
+    | _ => false
     }
-  )
-  ->Array.join("")
+  | None => false
+  }
+  if !secure {
+    for index in 0 to 15 {
+      bytes->TypedArray.set(index, Math.Int.random(0, 256))
+    }
+  }
+  let byteAt = index => bytes->TypedArray.get(index)->Option.getOr(0)
+  bytes->TypedArray.set(6, 0x40 + mod(byteAt(6), 16)) // version 4
+  bytes->TypedArray.set(8, 0x80 + mod(byteAt(8), 64)) // variant 10
+  let hex =
+    Array.fromInitializer(~length=16, index =>
+      byteAt(index)->Int.toString(~radix=16)->String.padStart(2, "0")
+    )->Array.join("")
+  [
+    hex->String.slice(~start=0, ~end=8),
+    hex->String.slice(~start=8, ~end=12),
+    hex->String.slice(~start=12, ~end=16),
+    hex->String.slice(~start=16, ~end=20),
+    hex->String.sliceToEnd(~start=20),
+  ]->Array.join("-")
+}
 
 let make = (~url: option<string>, ~platform: string): t => {
   url,

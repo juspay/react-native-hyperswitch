@@ -922,3 +922,66 @@ test('a crash log that fails does not change what the boundary throws', () => {
   boundary.state = VaultCrashBoundary.getDerivedStateFromError(thrown);
   assert.throws(() => boundary.render(), error => error === thrown);
 });
+
+// The logs' session_id: from crypto.getRandomValues where the app has it, from Math.random where
+// it has none (React Native on its own), as the Payment Methods SDK's.
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const withCrypto = (value, run) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const realRandom = Math.random;
+  Object.defineProperty(globalThis, 'crypto', { value, configurable: true, writable: true });
+  try {
+    run();
+  } finally {
+    Math.random = realRandom;
+    if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+    else delete globalThis.crypto;
+  }
+};
+
+test('the session_id takes its bytes from crypto.getRandomValues, keeping the version and variant', () => {
+  let calls = 0;
+  withCrypto(
+    {
+      getRandomValues: bytes => {
+        calls += 1;
+        bytes.fill(0xff);
+      },
+    },
+    () => {
+      Math.random = () => assert.fail('Math.random is not used when there is crypto');
+      assert.equal(VaultLogger.newSessionId(), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+      assert.equal(calls, 1);
+    },
+  );
+});
+
+test('the session_id falls back to Math.random where there is no crypto, as in React Native', () => {
+  withCrypto(undefined, () => {
+    let calls = 0;
+    Math.random = () => {
+      calls += 1;
+      return 0;
+    };
+    assert.equal(VaultLogger.newSessionId(), '00000000-0000-4000-8000-000000000000');
+    assert.equal(calls, 16);
+  });
+});
+
+test('the session_id falls back to Math.random when getRandomValues throws, as a polyfill without its native module does', () => {
+  withCrypto(
+    {
+      getRandomValues: () => {
+        throw new Error('native module missing');
+      },
+    },
+    () => assert.match(VaultLogger.newSessionId(), UUID_V4),
+  );
+});
+
+test('the session_id is new each time', () => {
+  const ids = new Set(Array.from({ length: 50 }, () => VaultLogger.newSessionId()));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, UUID_V4);
+});
