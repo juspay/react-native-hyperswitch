@@ -105,7 +105,7 @@ export default [
    * only from inside this bundle, never as a separately importable entry.
    */
   {
-    input: {index: 'src/standalone-entry.mjs'},
+    input: {index: 'src/unstable_standalone-entry.mjs'},
     external: (id) => hostRuntime.includes(id),
     plugins,
     treeshake,
@@ -131,7 +131,7 @@ export default [
   },
   /*
    * THE HOST ENTRY: the checkout SDK's typed view of the SAME components (ADR-0010). This is not a
-   * third bundle of the form. `src/host-entry.mjs` re-exports from `standalone-entry.mjs`, and that
+   * third bundle of the form. `src/host-entry.mjs` re-exports from `unstable_standalone-entry.mjs`, and that
    * import is kept EXTERNAL and rewritten to `./index.js`, so dist/{esm,cjs}/host.js is a handful of
    * re-export lines over the root bundle. Bundling it separately would duplicate every component and
    * every React context into a second module graph — a field imported from `/host` would then never
@@ -140,12 +140,12 @@ export default [
    */
   {
     input: {host: 'src/host-entry.mjs'},
-    external: (id) => hostRuntime.includes(id) || /standalone-entry\.mjs$/.test(id),
+    external: (id) => hostRuntime.includes(id) || /unstable_standalone-entry\.mjs$/.test(id),
     plugins,
     treeshake,
     output: outputs('host').map((o) => ({
       ...o,
-      paths: (id) => (/standalone-entry\.mjs$/.test(id) ? './index.js' : id),
+      paths: (id) => (/unstable_standalone-entry\.mjs$/.test(id) ? './index.js' : id),
     })),
   },
 ];

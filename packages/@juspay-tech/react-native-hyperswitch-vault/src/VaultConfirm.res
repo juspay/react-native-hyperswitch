@@ -224,13 +224,17 @@ let validateCard = (card: cardDetails): option<confirmOutcome> => {
   }
 }
 
-let normalizeEnvironment = (environment: vaultEnvironment): vaultEnvironment =>
-  switch (environment :> string) {
+// The environment a caller named, in any case: an untyped caller's 'sandbox' is SANDBOX, as
+// 'SANDBOX' is. Anything else it cannot name (another word, a non-string, nothing) is PROD.
+let normalizeEnvironment = (environment: vaultEnvironment): vaultEnvironment => {
+  let name = (environment :> string)
+  switch Type.typeof(name) == #string ? name->String.toUpperCase : "" {
   | "PROD_EU" => #PROD_EU
   | "SANDBOX" => #SANDBOX
   | "INTEG" => #INTEG
   | _ => #PROD
   }
+}
 
 let vaultBaseUrl = (environment: vaultEnvironment) =>
   switch environment->normalizeEnvironment {
