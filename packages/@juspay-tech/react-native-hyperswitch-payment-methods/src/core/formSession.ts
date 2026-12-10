@@ -5,6 +5,16 @@ import type { FormStatus, TokenizeResult } from './types';
 
 export const DEFAULT_READY_TIMEOUT_MS = 10_000;
 
+/* How long a tokenize may take before it is answered. One that never settled
+   would hold its caller for good, and every call that joins it (the native
+   Payment Methods SDK's commands join a call under way). Past it the call is
+   answered unknown_outcome, since the request may still have reached the
+   vault. This is the backstop: the vault's request may still be running then,
+   and a vault that joins its own request (the Hyperswitch vault does) gives
+   the next call that same request. The Hyperswitch vault ends its request
+   sooner, at its own time limit, and a call after that starts a new one. */
+export const TOKENIZE_TIMEOUT_MS = 60_000;
+
 export interface CreateFormSessionOptions {
   readyTimeoutMs?: number;
 }
@@ -74,13 +84,32 @@ export function createFormSession(
     }
 
     status = 'tokenizing';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<TokenizeResult>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve(
+            errorResult(
+              vaultType,
+              'unknown_outcome',
+              'The vault did not answer in time. The card may or may not have been saved.'
+            )
+          ),
+        TOKENIZE_TIMEOUT_MS
+      );
+    });
     try {
-      const result = await adapter.tokenize(collector, providerData);
+      const result = await Promise.race([
+        adapter.tokenize(collector, providerData),
+        late,
+      ]);
       status = 'ready';
       return result;
     } catch (error) {
       status = 'ready';
       return errorResult(vaultType, 'tokenization_failed', messageOf(error));
+    } finally {
+      clearTimeout(timer);
     }
   }
 

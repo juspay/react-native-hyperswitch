@@ -254,7 +254,8 @@ type TokenizeResult =
 /* The card the provider reported, in the members `onChange` publishes — so `result.card.last4`
    and `event.payload.last4` read alike. Never a PAN, never a CVC. */
 type TokenizedCard = {
-  bin?: string; last4?: string; brand?: string; expiryMonth?: string; expiryYear?: string;
+  bin?: string; extendedBin?: string; last4?: string; brand?: string;
+  expiryMonth?: string; expiryYear?: string;
 };
 ```
 
@@ -277,7 +278,8 @@ BIN, last four, brand and expiry. An absent member is an absent key, never `unde
 | `unknown_outcome`          | `api_error`        | the request threw, timed out, or was aborted — reconcile before retrying |
 | `tokenization_failed`      | `api_error`        | the provider refused, answered unreadably, or failed to initialise   |
 
-Two `tokenize()` calls at once share one request.
+Two `tokenize()` calls at once share one request. A `tokenize()` that has had no answer after 60
+seconds is answered `unknown_outcome`: the card may or may not have been saved.
 
 ## Events
 
@@ -324,7 +326,7 @@ from the fields.
 - Form ref (`CardFormHandle`): `tokenize(providerData?)`, `status`
   (`initializing | ready | tokenizing | error`).
 - Field ref (`FieldHandle`): `focus()`, `blur()`, `clear()` — no-ops where the provider's
-  secure input does not support them.
+  secure input does not support them. The Hyperswitch vault's fields support all three.
 
 ```tsx
 const field = useRef<FieldHandle>(null);
@@ -406,6 +408,10 @@ those slots across every field below. Later wins, so the order is: the session's
 then a `<CardForm appearance>`, then the per-element-type `fields` entry, then the field's own
 `styles`.
 
+With the Hyperswitch vault, a container's `borderWidth` and `borderRadius` are written out per
+side and per corner, because the vault draws each side and corner on its own. A side or corner you
+set yourself (`borderTopWidth`, `borderTopLeftRadius`, …) still wins.
+
 `styles.input` is forwarded to the provider's underlying secure input where supported
 (VGS `textStyle`, Basis Theory / Evervault field style); providers that don't support
 text styling ignore it.
@@ -463,6 +469,12 @@ Where the logs go:
 A blank (`""`) endpoint counts as not passed.
 
 A `<CardForm>` used without a session sends no logs.
+
+## Exports for Hyperswitch's own SDKs
+
+Exports whose names start with `unstable_` are for Hyperswitch's own SDKs (the native Payment
+Methods SDK runs this package in its own React Native engine). They are not for apps: they can
+change or go in any release, without notice.
 
 ## Notes
 

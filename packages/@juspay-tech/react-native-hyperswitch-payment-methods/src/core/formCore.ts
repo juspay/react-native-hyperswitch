@@ -1,7 +1,8 @@
 import { createFormSession } from './formSession';
 import type { FormSession } from './formSession';
 import { mountedField, savedCardOf, withSavedCard } from './savedCard';
-import type { MountedFields } from './savedCard';
+import type { MountedField, MountedFields } from './savedCard';
+import { createFieldOwners, SOLE_OWNER } from './fieldOwners';
 import { checkConfiguration } from './savedCard';
 import { tokenizedCardOf } from './results';
 import type { ProviderAdapter } from './ProviderAdapter';
@@ -32,8 +33,12 @@ export interface FormCore {
   readonly log?: FormLog;
   subscribe(listener: () => void): () => void;
   notify(): void;
-  registerField(elementType: ElementType, options?: FieldOptions): void;
-  forgetField(elementType: ElementType): void;
+  registerField(
+    elementType: ElementType,
+    options?: FieldOptions,
+    owner?: object
+  ): void;
+  forgetField(elementType: ElementType, owner?: object): void;
   reportChange(change: FieldChange): void;
   tokenize(providerData?: unknown): Promise<TokenizeResult>;
 }
@@ -49,6 +54,9 @@ export function createFormCore(
     adapter,
     readyTimeoutMs !== undefined ? { readyTimeoutMs } : {}
   );
+
+  /* Which field of each type the form goes by (core/fieldOwners.ts). */
+  const owners = createFieldOwners<MountedField>();
 
   const core: FormCore = {
     vaultType: adapter.vaultType,
@@ -69,12 +77,19 @@ export function createFormCore(
     notify() {
       listeners.forEach((listener) => listener());
     },
-    registerField(elementType, options) {
-      core.mounted[elementType] = mountedField(elementType, options);
+    registerField(elementType, options, owner = SOLE_OWNER) {
+      core.mounted[elementType] = owners.set(
+        elementType,
+        owner,
+        mountedField(elementType, options)
+      );
     },
-    forgetField(elementType) {
+    forgetField(elementType, owner = SOLE_OWNER) {
+      /* A field of the type that stays reports its state again when it changes. */
       delete core.fields[elementType];
-      delete core.mounted[elementType];
+      const stays = owners.remove(elementType, owner);
+      if (stays) core.mounted[elementType] = stays;
+      else delete core.mounted[elementType];
     },
     reportChange(change) {
       core.fields[change.elementType] = change;

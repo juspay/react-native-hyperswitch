@@ -14,6 +14,8 @@ import { CardNumberField, CardExpiryField, CardCVCField } from '../../fields';
 import { createMockAdapter } from '../../__fixtures__/mockAdapter';
 import type { MockAdapterOptions } from '../../__fixtures__/mockAdapter';
 import type { TokenizeResult, VaultDetails } from '../../core/types';
+import type { CollectorContext } from '../../core/ProviderAdapter';
+import { coreOf } from '../../core/formRegistry';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -159,5 +161,96 @@ describe('hyper.initPaymentMethodSession', () => {
 
     const result = await cardForm.tokenize();
     expect(result.status).toBe('success');
+  });
+
+  it('hands the collector what a <CardForm> would give its Host: environment, endpoints, locale, appearance and the card details', async () => {
+    let context: CollectorContext | undefined;
+    const base = createMockAdapter({ vaultType: 'vgs' });
+    cleanups.push(
+      registerAdapter({
+        ...base,
+        createCollector: async (vaultData, given) => {
+          context = given;
+          return base.createCollector!(vaultData);
+        },
+      })
+    );
+    const customEndpoints = { commonEndpoint: 'https://vault.acme.test/api' };
+    const hyper = await Hyperswitch.init({
+      publishableKey: 'pk_test',
+      environment: 'SANDBOX',
+      customEndpoints,
+    });
+    const session = await hyper.initPaymentMethodSession({
+      vaultDetails: details(),
+    });
+    const cardForm = session.createCardForm({
+      locale: 'fr',
+      appearance: { colors: { light: { primary: '#123456' } } },
+    });
+
+    await waitFor(() => expect(context).toBeDefined());
+    expect(context).toMatchObject({
+      environment: 'SANDBOX',
+      customEndpoints,
+      locale: 'fr',
+    });
+    expect(context!.appearances).toContainEqual({
+      colors: { light: { primary: '#123456' } },
+    });
+
+    act(() =>
+      context!.onCardDetails({
+        bin: '424242',
+        extendedBin: '42424242',
+        last4: '4242',
+        brand: 'Visa',
+      })
+    );
+    const result = await cardForm.tokenize();
+    expect(result.status === 'success' && result.card).toEqual({
+      bin: '424242',
+      extendedBin: '42424242',
+      last4: '4242',
+      brand: 'Visa',
+    });
+  });
+
+  /* Each in a React root of its own, as the native SDK draws its fields: when a field is drawn
+     again, the old one can go after the new one came, and must not take the new one with it. */
+  describe('two fields of one type, in separate roots', () => {
+    async function twoCvcFields() {
+      installMock({ vaultType: 'vgs' });
+      const hyper = await Hyperswitch.init({ publishableKey: 'pk_test' });
+      const session = await hyper.initPaymentMethodSession({
+        vaultDetails: details(),
+      });
+      const cardForm = session.createCardForm();
+      const older = render(<CardCVCField form={cardForm} />);
+      const newer = render(<CardCVCField form={cardForm} />);
+      await waitFor(() => {
+        expect(older.getByTestId('mock-field-cardCvc')).toBeTruthy();
+        expect(newer.getByTestId('mock-field-cardCvc')).toBeTruthy();
+      });
+      return { cardForm, older, newer };
+    }
+
+    it.each(['newer', 'older'] as const)(
+      'keeps the one that stays when the %s one goes',
+      async (goes) => {
+        const { cardForm, older, newer } = await twoCvcFields();
+        await act(async () => (goes === 'newer' ? newer : older).unmount());
+        expect(coreOf(cardForm)!.mounted.cardCvc).toBeDefined();
+      }
+    );
+
+    it('forgets the type once its last field goes', async () => {
+      const { cardForm, older, newer } = await twoCvcFields();
+      await act(async () => {
+        newer.unmount();
+        older.unmount();
+      });
+      expect(coreOf(cardForm)!.mounted.cardCvc).toBeUndefined();
+    });
   });
 });
