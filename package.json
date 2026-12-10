@@ -64,6 +64,7 @@
     "@npmcli/map-workspaces/minimatch": "^11.0.1",
     "ignore-walk/minimatch": "^11.0.1",
     "@tufjs/models/minimatch": "^11.0.1",
+    "lerna/minimatch": "^11.0.1",
     "tar": "^8.0.2"
   },
   "packageManager": "yarn@3.6.1"
