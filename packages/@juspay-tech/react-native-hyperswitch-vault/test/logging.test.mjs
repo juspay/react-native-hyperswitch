@@ -214,6 +214,30 @@ test('a request cancelled in flight, or timed out, is logged with its AbortError
   assert.equal(JSON.parse(batches[0][1].value).response.type, 'AbortError');
 });
 
+test('a save given no time limit ends at the default one as unknown_outcome, so a stalled one cannot hold the form', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let sent = 0;
+  vaultAnswer = (url, options) => {
+    sent += 1;
+    return hangUntilCancelled(url, options);
+  };
+  let settled = false;
+  const saving = confirm(undefined);
+  saving.then(() => (settled = true));
+
+  t.mock.timers.tick(VaultConfirm.defaultConfirmTimeoutMs - 1);
+  await flush();
+  assert.equal(settled, false, 'still waiting just before the limit');
+  assert.equal(sent, 1);
+
+  t.mock.timers.tick(1);
+  const outcome = await saving;
+  assert.equal(outcome.error.code, 'unknown_outcome');
+  assert.match(outcome.error.message, /did not respond in time/);
+  assert.ok(VaultConfirm.defaultConfirmTimeoutMs < 60_000, 'under the Payment Methods SDK limit');
+});
+
 test('a request stops listening to the caller signal once it settles', async () => {
   const caller = new AbortController();
   const listening = new Set();

@@ -505,6 +505,13 @@ let apiCallOf = (
     startedAt: None,
   })
 
+// How long saving the card may take when the caller sets no limit. React Native's Android
+// client sets none of its own, and a tokenize made while this request runs is given this same
+// request, so one that never settled would hold the form until it is closed. Past it the answer
+// is unknown_outcome, as for any request that got no answer, and the next tokenize starts a new
+// request. It is under the Payment Methods SDK's own 60 s limit, so this answer comes first.
+let defaultConfirmTimeoutMs = 45_000
+
 let confirmPaymentMethodSession = async (request: confirmRequest): confirmOutcome => {
   switch request.card->validateCard {
   | Some(invalid) => invalid
@@ -542,7 +549,7 @@ let confirmPaymentMethodSession = async (request: confirmRequest): confirmOutcom
           ~url,
           ~options,
           ~signal=request.signal,
-          ~timeoutMs=request.timeoutMs,
+          ~timeoutMs=Some(request.timeoutMs->Option.getOr(defaultConfirmTimeoutMs)),
           ~call,
         )
       )->outcomeOf

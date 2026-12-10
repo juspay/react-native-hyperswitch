@@ -1,6 +1,8 @@
 /*
- * The native module the vault's OWN engine talks to (src/hosted/bridge.mjs). It exists only in that
- * engine: the merchant's engine never has it. Events go out through it, and commands come in.
+ * The native module the vault's OWN engine talks to (src/hosted/bridge.mjs). Events go out through
+ * it, and commands come in. On Android only that engine has it. On iOS it is registered for every
+ * engine in the app, but only the vault engine's own instance carries events; calls from any other
+ * engine are ignored (HyperswitchVaultHostedModule.mm).
  *
  * `rootTag` is the tag of the React root the event comes from, or the command goes to. Native code
  * finds the owner of that root by it.
