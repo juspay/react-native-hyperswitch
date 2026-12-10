@@ -19,12 +19,12 @@ export interface FieldOwners<T> {
 export const SOLE_OWNER: object = Object.freeze({});
 
 export function createFieldOwners<T>(): FieldOwners<T> {
-  const byType: Partial<
-    Record<ElementType, Array<{ owner: object; value: T }>>
-  > = {};
+  /* A Map, not a plain object: the type comes from the caller (this is exported as
+     unstable_createFieldOwners), and a name such as '__proto__' must stay an ordinary key. */
+  const byType = new Map<ElementType, Array<{ owner: object; value: T }>>();
 
   const current = (elementType: ElementType): T | undefined => {
-    const entries = byType[elementType];
+    const entries = byType.get(elementType);
     return entries && entries.length > 0
       ? entries[entries.length - 1]!.value
       : undefined;
@@ -32,19 +32,19 @@ export function createFieldOwners<T>(): FieldOwners<T> {
 
   return {
     set(elementType, owner, value) {
-      const entries = byType[elementType] ?? [];
+      const entries = byType.get(elementType) ?? [];
       const at = entries.findIndex((entry) => entry.owner === owner);
       if (at >= 0) entries[at] = { owner, value };
       else entries.push({ owner, value });
-      byType[elementType] = entries;
+      byType.set(elementType, entries);
       return current(elementType)!;
     },
     remove(elementType, owner) {
-      const entries = byType[elementType];
+      const entries = byType.get(elementType);
       if (entries) {
         const at = entries.findIndex((entry) => entry.owner === owner);
         if (at >= 0) entries.splice(at, 1);
-        if (entries.length === 0) delete byType[elementType];
+        if (entries.length === 0) byType.delete(elementType);
       }
       return current(elementType);
     },
