@@ -22,6 +22,7 @@ import { make as CardExpiryFieldImpl } from './CardExpiryField.bs.js';
 import { make as CardCVCFieldImpl } from './CardCVCField.bs.js';
 import { make as CardholderNameFieldImpl } from './CardholderNameField.bs.js';
 import { createCardForm as createCardFormImpl } from './createCardForm.mjs';
+import { createDetachedCardForm as createDetachedCardFormImpl } from './DetachedCardForm.bs.js';
 
 export const CardForm = CardFormImpl;
 export const CardNumberField = CardNumberFieldImpl;
@@ -37,3 +38,10 @@ export const HyperswitchVaultForm = HyperswitchVaultFormImpl;
  * drive it with method calls the way the web's `cardForm()` object is driven.
  */
 export const createCardForm = createCardFormImpl;
+
+/*
+ * A card form whose fields each sit in a React root of their own (one native view per field), for
+ * Hyperswitch's own SDKs (the Payment Methods SDK). Not in public.ts: merchants use <CardForm>.
+ * Exported from the root only: no subpath, so every React Native version's Metro resolves it.
+ */
+export const createDetachedCardForm = createDetachedCardFormImpl;
