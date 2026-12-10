@@ -227,6 +227,19 @@ describe('fetchVaultDetails', () => {
     );
   });
 
+  it('reads the environment in any case: sandbox is the SANDBOX host', async () => {
+    fetchMock.mockResolvedValue(
+      okResponse(sessionBody({ vgs: { external_vault_id: 'x' } }))
+    );
+    await fetchVaultDetails({
+      sdkAuthorization: VALID_AUTH,
+      environment: 'sandbox' as never,
+    });
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      'https://app.hyperswitch.io/api/v1/payment-method-sessions/0a_pms_0192'
+    );
+  });
+
   it('treats an unrecognised environment as PROD', async () => {
     fetchMock.mockResolvedValue(
       okResponse(sessionBody({ vgs: { external_vault_id: 'x' } }))
