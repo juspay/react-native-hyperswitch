@@ -102,9 +102,25 @@ describe('the record', () => {
     expect(urls).toEqual([LOG_URL]);
   });
 
-  it('carries the version in package.json', () => {
-    const pkg = require('../../../package.json') as { version: string };
-    expect(SDK_VERSION).toBe(pkg.version);
+  /* This package's package.json, or nothing where this folder is a copy (client-core's
+     src/payment-methods), which has no package.json of this package. */
+  const ownPackage = ((): { version: string } | undefined => {
+    try {
+      const pkg = require('../../../package.json') as {
+        name?: string;
+        version: string;
+      };
+      return pkg.name ===
+        '@juspay-tech/react-native-hyperswitch-payment-methods'
+        ? pkg
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+
+  (ownPackage ? it : it.skip)('carries the version in package.json', () => {
+    expect(SDK_VERSION).toBe(ownPackage?.version);
   });
 
   it('names the merchant by the instance’s key when the authorization has none', () => {

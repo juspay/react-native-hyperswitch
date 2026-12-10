@@ -7,8 +7,8 @@ import type { FieldHandle } from '../../../core/types';
 import { hyperswitchVaultAdapter } from '../adapter';
 
 /* A stand-in for the vault's fields, with the handle they give through their ref
-   (CardNumberField.res: useImperativeHandle with focus, blur and clear). Virtual,
-   as in hyperswitchAdapter.test.tsx: the vault is an optional peer here. */
+   (CardNumberField.res: useImperativeHandle with focus, blur and clear). Mocked as in
+   hyperswitchAdapter.test.tsx (__fixtures__/vaultMockOptions.ts says why). */
 const mockCalls: string[] = [];
 jest.mock(
   '@juspay-tech/react-native-hyperswitch-vault',
@@ -33,7 +33,7 @@ jest.mock(
       CardholderNameField: vaultField('name'),
     };
   },
-  { virtual: true }
+  require('../../../__fixtures__/vaultMockOptions').vaultMockOptions()
 );
 
 describe("the Hyperswitch vault's fields", () => {

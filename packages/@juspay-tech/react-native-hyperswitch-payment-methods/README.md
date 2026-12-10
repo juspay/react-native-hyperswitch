@@ -476,6 +476,13 @@ Exports whose names start with `unstable_` are for Hyperswitch's own SDKs (the n
 Methods SDK runs this package in its own React Native engine). They are not for apps: they can
 change or go in any release, without notice.
 
+`src/hosted/` is the native Payment Methods SDK's own code: it draws each field in a React root of
+its own and answers the native SDK's commands. Client-core copies this package's `src/` into its
+`src/payment-methods/` and builds that SDK's bundle from it. `src/hosted/` is not exported, and it is
+not published to npm, so apps never get it. `logging/version.ts` holds this package's version as a
+constant, so that the copy needs no `package.json`: bump it with `package.json` (a test fails when
+they differ).
+
 ## Notes
 
 - **VGS** uses `@vgs/collect-react-native`, currently in **beta** — pin the version.
