@@ -19,7 +19,7 @@ type config = {
   sdkAuthorization?: string,
   vaultDetails?: VaultDetails.vaultDetails,
   // Any case: the web's 'sandbox' as well as the vault's 'SANDBOX'.
-  environment?: string,
+  environment?: VaultFormOptions.vaultEnvironment,
   customEndpoints?: VaultEndpoint.customEndpoints,
   locale?: string,
   localisation?: VaultFormOptions.localisation,
@@ -76,20 +76,11 @@ type store = {
 @val external merge: (@as(json`{}`) _, option<config>, option<config>) => config = "Object.assign"
 
 /*
- * Callers pass the web's lowercase names ('sandbox') as well as the vault's ('SANDBOX'). Read as
- * VaultConfirm.normalizeEnvironment reads a <CardForm>'s: anything it does not know is PROD.
+ * Read as a <CardForm>'s environment is (VaultConfirm.normalizeEnvironment): in any case, so the
+ * web's 'sandbox' is SANDBOX; PROD when it is missing or unrecognised.
  */
-let environmentOf = (value: option<string>): VaultFormOptions.vaultEnvironment =>
-  switch value {
-  | Some(name) if Type.typeof(name) == #string =>
-    switch name->String.toUpperCase {
-    | "PROD_EU" => #PROD_EU
-    | "SANDBOX" => #SANDBOX
-    | "INTEG" => #INTEG
-    | _ => #PROD
-    }
-  | _ => #PROD
-  }
+let environmentOf = (value: option<VaultFormOptions.vaultEnvironment>) =>
+  value->Option.mapOr(#PROD, VaultConfirm.normalizeEnvironment)
 
 @val external sameObject: ('a, 'a) => bool = "Object.is"
 external toNullable: 'a => Nullable.t<'a> = "%identity"
