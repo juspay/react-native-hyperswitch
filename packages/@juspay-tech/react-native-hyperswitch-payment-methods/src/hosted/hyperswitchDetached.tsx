@@ -26,8 +26,8 @@ interface DetachedVaultSdk {
 }
 
 /*
- * createDetachedCardForm is exported from the vault's package root (there is no "./detached" entry;
- * react-native-hyperswitch #79). The vault is an optional dependency: with Metro's
+ * createDetachedCardForm is exported from the vault's package root since react-native-hyperswitch
+ * #108 (there is no "./detached" entry). The vault is an optional dependency: with Metro's
  * allowOptionalDependencies a missing package gives null instead of throwing, so the function itself
  * is checked. In this engine it renders the vault's plain fields because every entry point sets the
  * SDK-engine flag first (src/utility/config/sdkEngineFlag.js).

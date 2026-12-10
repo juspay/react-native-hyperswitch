@@ -288,13 +288,59 @@ describe('hosted payment methods: commands', () => {
     expect(host.replyTo('c1')).toMatchObject({ ok: false });
     expect(host.replyTo('c1')!.message).toMatch(/no "cardholderName" field/);
     expect(host.replyTo('c2')!.message).toMatch(/Unknown command "explode"/);
-    expect(host.replyTo('c3')!.result?.status).toBe('validation_error');
+    expect(host.replyTo('c3')!.result).toMatchObject({
+      status: 'error',
+      error: { code: 'sdk_not_ready', type: 'api_error' },
+    });
 
     /* An answer goes to the screen the command named, known form or not. */
     const answeredTo = (commandId: string) =>
       host.formEvents.find((e) => e.payload.commandId === commandId)?.rootTag;
     expect(answeredTo('c1')).toBe(FORM_TAG);
     expect(answeredTo('c3')).toBe(99);
+  });
+});
+
+describe('hosted payment methods: a tokenize before the form is ready', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    (globalThis as { fetch?: unknown }).fetch = originalFetch;
+  });
+
+  it('answers sdk_not_ready while the form is still starting', async () => {
+    const onTokenize = jest.fn();
+    useMock({ onTokenize });
+    /* The vault lookup never answers: the form is open, its session not made yet. */
+    (globalThis as { fetch?: unknown }).fetch = () => new Promise(() => {});
+    const host = mockHost();
+    mountForm(host, {
+      vaultDetails: undefined,
+      sdkAuthorization: Buffer.from(
+        'payment_method_session_id=0a_pms_0192,profile_id=pro_456',
+        'utf8'
+      ).toString('base64'),
+    });
+    expect(getForm(FORM_ID)).toBeDefined();
+    expect(getForm(FORM_ID)?.instance).toBeUndefined();
+
+    await act(async () => {
+      host.send({
+        rootTag: FORM_TAG,
+        formId: FORM_ID,
+        commandId: 'c1',
+        name: 'tokenize',
+      });
+    });
+    await waitFor(() => expect(host.replyTo('c1')).toBeDefined());
+    expect(host.replyTo('c1')!.result).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'sdk_not_ready',
+        type: 'api_error',
+        message: `Form "${FORM_ID}" is not ready yet.`,
+      },
+    });
+    expect(onTokenize).not.toHaveBeenCalled();
   });
 });
 
@@ -323,7 +369,13 @@ describe('hosted payment methods: a form ends when its screen ends', () => {
       });
     });
     await waitFor(() => expect(host.replyTo('c1')).toBeDefined());
-    expect(host.replyTo('c1')!.result?.status).toBe('validation_error');
+    expect(host.replyTo('c1')!.result).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'sdk_not_ready',
+        message: `No form "${FORM_ID}" is open.`,
+      },
+    });
     expect(onTokenize).not.toHaveBeenCalled();
   });
 

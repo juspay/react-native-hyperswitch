@@ -58,12 +58,20 @@ function tokenize(command: RawCommand): Promise<Outcome> {
   const outcome = (async (): Promise<Outcome> => {
     if (applying.has(formId)) await updatesOnScreen(formId);
     const form = getForm(formId);
+    /* No form to tokenize in this engine (none open, still starting, or failed to
+       start) is the SDK's state, not the shopper's input: sdk_not_ready, never a
+       validation error a merchant would show the shopper. The native SDKs send a
+       tokenize only once the form is ready, so this answers a race. */
     const result = form?.instance
       ? await form.instance.tokenize(command.providerData)
       : errorResult(
           undefined,
-          'incomplete_field_set',
-          `No form "${formId}" is open.`
+          'sdk_not_ready',
+          !form
+            ? `No form "${formId}" is open.`
+            : form.failed
+              ? `Form "${formId}" could not be initialised.`
+              : `Form "${formId}" is not ready yet.`
         );
     return { ok: true, result };
   })();
