@@ -1,18 +1,12 @@
-#import <HyperswitchSdkReactNativeSpec/HyperswitchSdkReactNativeSpec.h>
+#if __has_include(<ReactCodegen/HyperswitchClientCoreSpec/HyperswitchClientCoreSpec.h>)
+#import <ReactCodegen/HyperswitchClientCoreSpec/HyperswitchClientCoreSpec.h>
+#else
+#import "HyperswitchClientCoreSpec/HyperswitchClientCoreSpec.h"
+#endif
 
-/**
- * iOS TurboModule / legacy bridge implementation for the NativeHyperswitchModule spec.
- *
- * Matches the Android ReactNativeHyperswitchModule API exactly:
- *   • initialise(publishableKey, platformPublishableKey, profileId, environment, customEndpoints)
- *   • presentPaymentSheet(params)
- *   • getCustomerSavedPaymentMethods(params?)
- *   • getCustomerLastUsedPaymentMethodData()
- *   • getCustomerDefaultSavedPaymentMethodData()
- *   • getCustomerSavedPaymentMethodData()          ← new
- *   • confirmWithCustomerLastUsedPaymentMethod()   ← no cvcWidgetReactTag
- *   • confirmWithCustomerDefaultPaymentMethod()    ← no cvcWidgetReactTag
- */
-@interface NativeHyperswitchModule : NativeHyperswitchModuleSpecBase <NativeHyperswitchModuleSpec>
+#import <React/RCTInvalidating.h>
+
+/** The merchant-facing native module; NativeHyperswitchModuleImpl.swift does the work. */
+@interface NativeHyperswitchModule : NativeHyperswitchModuleSpecBase <NativeHyperswitchModuleSpec, RCTInvalidating>
 
 @end

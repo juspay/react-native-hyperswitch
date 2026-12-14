@@ -16,11 +16,12 @@
     "example",
     "lib",
     "react-native-debug",
+    "react-native.config.js",
     "**/*.flow.js",
     "**/flow/**/*",
     "**/__tests__/**/*",
     "**/detox-tests/**/*",
     "**/node_modules/**/*",
-    "hyperswitch-client-core/**/*"
+    "client-core/**/*"
   ]
 }

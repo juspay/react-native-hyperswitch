@@ -2,7 +2,7 @@
 //  NativeWidgetHelperModule.h
 //  Hyperswitch
 //
-//  TurboModule for widget operations: confirmPayment, updateIntent
+//  TurboModule for widget operations: confirmPayment
 //
 //  Created by Kuntimaddi Manideep on 02/08/26.
 //

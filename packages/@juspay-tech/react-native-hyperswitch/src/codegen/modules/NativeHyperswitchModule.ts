@@ -3,9 +3,7 @@ import { NativeModules, TurboModuleRegistry } from 'react-native';
 import type { EventEmitter } from 'react-native/Libraries/Types/CodegenTypes';
 
 export type CustomEndpoints = Object;
-/* A tap names its message: `paymentMethodType` is empty when the shown text is the payment
-   method's own message, `index` is the segment's position in that message's `value`, and
-   `text` is what it showed. */
+/* A tap names its message, the segment's index in it, and the text shown. */
 export type MessageActionEvent = {
   paymentMethod: string;
   paymentMethodType: string;
@@ -48,15 +46,24 @@ export interface Spec extends TurboModule {
 
   getWalletSession(params?: Object): Promise<string>;
 
+  /** The tag of the session for `sdkAuthorization`: `{status: "succeeded", sessionTag}`. */
+  getSessionTag(sdkAuthorization: string): Promise<string>;
+
   isWalletEligible(wallet: string): Promise<boolean>;
 
   launchWallet(wallet: string): Promise<string>;
+
+  /** Starts replacing the intent of the session for `sdkAuthorization`. */
+  updateIntentInit(sdkAuthorization: string): Promise<string>;
+
+  /** Finishes the update with `newSdkAuthorization`; an empty string cancels it. */
+  updateIntentComplete(
+    sdkAuthorization: string,
+    newSdkAuthorization: string
+  ): Promise<string>;
 }
 
-/**
- * Use `TurboModuleRegistry.get` first for new-arch TurboModules, and fall back
- * to `NativeModules` for legacy/old-arch support.
- */
+/** TurboModule first, `NativeModules` as the fallback. */
 const NativeHyperswitchModule =
   TurboModuleRegistry.get<Spec>('NativeHyperswitchModule') ??
   NativeModules.NativeHyperswitchModule;

@@ -1,8 +1,7 @@
-import { forwardRef, useEffect, useMemo, useRef } from 'react';
+import { forwardRef, useMemo, useRef } from 'react';
 import type { ViewStyle } from 'react-native';
 import { useHyperElementsContext } from '../context/HyperElements';
 import type { CvcWidgetOptions } from '../types/definitions';
-import { registerWidget, unregisterWidget } from '../widget/WidgetRegistry';
 import type {
   PaymentEventNative,
   PaymentEventResult,
@@ -10,7 +9,10 @@ import type {
 import type { SavedMethodCustomization } from '../types/PaymentSheetConfiguration';
 import NativePaymentWidgetImpl from './PaymentWidgetBridge';
 import { useNativeViewTag } from './useNativeViewTag';
+import { useWidgetSurface } from './useWidgetSurface';
 import { PaymentResult } from '../types/paymentresult';
+import { mapNativeResponseToPaymentResult } from '../native/NativeResponseMapper';
+import { toCoreSubscribedEvents, toMerchantEvent } from '../utils/EventNames';
 
 type CVCElementProps = {
   id?: string;
@@ -27,10 +29,6 @@ type CVCWidgetRef = {
   confirmPayment: () => Promise<PaymentResult>;
 };
 
-function parsePaymentResult(result: string): PaymentResult {
-  return JSON.parse(result);
-}
-
 export const CVCElement = forwardRef<CVCWidgetRef, CVCElementProps>(
   (props, _ref) => {
     const {
@@ -46,17 +44,8 @@ export const CVCElement = forwardRef<CVCWidgetRef, CVCElementProps>(
     const { paymentSessionConfig, hyperswitchConfig } =
       useHyperElementsContext();
     const viewRef = useRef(null);
-    const viewTag = useNativeViewTag(viewRef, onReady);
-
-    const shouldRegister = id !== undefined && viewTag !== undefined;
-    useEffect(() => {
-      if (!shouldRegister) return undefined;
-      const widgetId = id as string;
-      const tag = viewTag as number;
-      registerWidget(widgetId, tag);
-      return () => unregisterWidget(widgetId);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [shouldRegister]);
+    useNativeViewTag(viewRef, onReady);
+    const { onSurface } = useWidgetSurface(id);
 
     const nativeOptions = useMemo(() => {
       const opts = options as
@@ -69,6 +58,10 @@ export const CVCElement = forwardRef<CVCWidgetRef, CVCElementProps>(
       const layout = opts?.paymentMethodLayout;
       return {
         ...opts,
+        // The SDK bundle uses its own event names; merchants keep the public ones.
+        subscribedEvents: toCoreSubscribedEvents(
+          opts?.subscribedEvents as string[] | undefined
+        ),
         paymentMethodLayout: {
           ...layout,
           savedMethodCustomization: {
@@ -80,16 +73,16 @@ export const CVCElement = forwardRef<CVCWidgetRef, CVCElementProps>(
     }, [options]);
 
     const onPaymentEventInternal = (event: PaymentEventNative) => {
-      onChange?.(event.nativeEvent);
+      const merchantEvent = toMerchantEvent(
+        event.nativeEvent,
+        options?.subscribedEvents as string[] | undefined
+      );
+      onChange?.(merchantEvent);
 
-      if (event.nativeEvent.eventName === 'CVC_STATUS') {
+      if (event.nativeEvent.eventName === 'cvcStatusChange') {
         try {
-          const payloadString = event.nativeEvent.payload;
-          const outerDict = (
-            typeof payloadString === 'string'
-              ? JSON.parse(payloadString)
-              : payloadString
-          ) as Record<string, unknown> | undefined;
+          const outerDict = merchantEvent.payload as unknown as
+            Record<string, unknown> | undefined;
           if (!outerDict) {
             return;
           }
@@ -113,18 +106,22 @@ export const CVCElement = forwardRef<CVCWidgetRef, CVCElementProps>(
     };
 
     const onPaymentResultInternal = (event: {
-      nativeEvent: { result?: string };
+      nativeEvent: { payload?: string; result?: string };
     }) => {
-      onPaymentResult?.(parsePaymentResult(event.nativeEvent.result ?? ''));
+      onPaymentResult?.(
+        mapNativeResponseToPaymentResult(
+          event.nativeEvent.payload ?? event.nativeEvent.result ?? ''
+        )
+      );
     };
 
     return (
       <NativePaymentWidgetImpl
         ref={viewRef}
         widgetType="cvcWidget"
-        sdkAuthorization={paymentSessionConfig?.sdkAuthorization ?? ''}
         onPaymentEvent={onPaymentEventInternal}
         onPaymentResult={onPaymentResultInternal}
+        onSurface={onSurface}
         options={{
           hyperswitchConfig: hyperswitchConfig || undefined,
           paymentSessionConfig: paymentSessionConfig || undefined,

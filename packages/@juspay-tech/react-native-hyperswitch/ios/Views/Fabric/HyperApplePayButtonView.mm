@@ -1,10 +1,10 @@
 #import "HyperApplePayButtonView.h"
 #import <PassKit/PassKit.h>
 
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/ComponentDescriptors.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/EventEmitters.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/Props.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/RCTComponentViewHelpers.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/ComponentDescriptors.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/EventEmitters.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/Props.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/RCTComponentViewHelpers.h>
 
 #import "RCTFabricComponentsPlugins.h"
 

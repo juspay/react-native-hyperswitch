@@ -201,6 +201,12 @@ export function useOptionalWalletSession(): UseWalletSessionResult {
   };
 }
 
+/** True while the enclosing <HyperElements> is still creating its session; false outside one. */
+export function useHyperElementsLoading(): boolean {
+  const ctx = useContext(HyperElementsContext);
+  return ctx?.loading ?? false;
+}
+
 export function useOptionalPaymentSession(): PaymentSession | null {
   const ctx = useContext(HyperElementsContext);
   return ctx?.paymentSession ?? null;

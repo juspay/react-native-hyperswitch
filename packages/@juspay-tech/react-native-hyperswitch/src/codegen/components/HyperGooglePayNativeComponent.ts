@@ -1,14 +1,10 @@
-import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';
-import type { ViewProps } from 'react-native';
-import type {
-  Int32,
-  WithDefault,
-} from 'react-native/Libraries/Types/CodegenTypes';
+import { codegenNativeComponent } from 'react-native';
+import type { CodegenTypes, ViewProps } from 'react-native';
 
 export interface NativeProps extends ViewProps {
-  type?: WithDefault<Int32, -1>;
-  appearance: Int32;
-  borderRadius?: Int32;
+  type?: CodegenTypes.WithDefault<CodegenTypes.Int32, -1>;
+  appearance: CodegenTypes.Int32;
+  borderRadius?: CodegenTypes.Int32;
 }
 
 export default codegenNativeComponent<NativeProps>('HyperGooglePayButton', {

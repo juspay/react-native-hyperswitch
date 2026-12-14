@@ -4,16 +4,15 @@ import type {
   PaymentSessionConfiguration,
 } from '../types/definitions';
 import type { PaymentResult } from '../types/paymentresult';
-import type {
-  WalletName,
-  WalletSessionHandle,
-} from '../types/walletSession';
+import type { WalletName, WalletSessionHandle } from '../types/walletSession';
 import { mapNativeResponseToPaymentResult } from '../native/NativeResponseMapper';
 
 export function createWalletSession(): WalletSessionHandle {
   return {
     isWalletEligible(wallet: WalletName): Promise<boolean> {
-      return NativeHyperswitchModule.isWalletEligible(wallet).catch(() => false);
+      return NativeHyperswitchModule.isWalletEligible(wallet).catch(
+        () => false
+      );
     },
 
     isGooglePayEligible(): Promise<boolean> {
@@ -50,7 +49,9 @@ const WALLET_SESSION_TIMEOUT_MS = 15000;
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${WALLET_SESSION_TIMEOUT_MS}ms`));
+      reject(
+        new Error(`${label} timed out after ${WALLET_SESSION_TIMEOUT_MS}ms`)
+      );
     }, WALLET_SESSION_TIMEOUT_MS);
 
     promise.then(

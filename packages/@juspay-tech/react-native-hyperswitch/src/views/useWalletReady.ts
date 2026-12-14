@@ -1,11 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  useHyperElementsLoading,
   useOptionalPaymentSession,
   useOptionalWalletSession,
 } from '../context/HyperElements';
 import type { PaymentSession } from '../types/definitions';
 import type { PaymentResult } from '../types/paymentresult';
 import type { WalletName, WalletSessionHandle } from '../types/walletSession';
+
+export type WalletReadiness = 'loading' | 'ready' | 'unavailable';
 
 export type WalletReadyOptions = {
   wallet: WalletName;
@@ -15,24 +18,17 @@ export type WalletReadyOptions = {
   onLoadError?: (error: PaymentResult) => void;
 };
 
-/**
- * Resolves wallet eligibility for a button, then calls `onReady` once when the
- * wallet is pressable or `onLoadError` once when it is not. Exactly one of them
- * fires per intent. The button owns this — merchants never load the wallet
- * session themselves.
- *
- * Inside `<HyperElements>` the shared session is reused, so several buttons
- * resolve off one round trip. With an explicit `session` prop the button
- * resolves against that session directly.
- */
+/** Resolves a wallet button's eligibility; fires `onReady` or `onLoadError` once per intent. */
 export function useWalletReady({
   wallet,
   label,
   session,
   onReady,
   onLoadError,
-}: WalletReadyOptions): void {
+}: WalletReadyOptions): WalletReadiness {
+  const [readiness, setReadiness] = useState<WalletReadiness>('loading');
   const contextSession = useOptionalPaymentSession();
+  const elementsLoading = useHyperElementsLoading();
   const { walletSession, load } = useOptionalWalletSession();
 
   const onReadyRef = useRef(onReady);
@@ -49,8 +45,14 @@ export function useWalletReady({
 
   useEffect(() => {
     let cancelled = false;
+    setReadiness('loading');
+    if (!session && !contextSession && elementsLoading) {
+      // <HyperElements> has not created its session yet; this runs again once it has.
+      return;
+    }
 
     const fail = (type: string, message: string) => {
+      setReadiness('unavailable');
       onLoadErrorRef.current?.({ status: 'failed', type, message });
     };
 
@@ -88,6 +90,7 @@ export function useWalletReady({
         }
 
         if (eligible) {
+          setReadiness('ready');
           onReadyRef.current?.();
         } else {
           fail('not_eligible', `${label} is not eligible for this payment.`);
@@ -105,5 +108,7 @@ export function useWalletReady({
     return () => {
       cancelled = true;
     };
-  }, [session, contextSession, wallet, label]);
+  }, [session, contextSession, elementsLoading, wallet, label]);
+
+  return readiness;
 }

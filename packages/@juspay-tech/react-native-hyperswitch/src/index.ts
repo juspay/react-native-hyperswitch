@@ -32,10 +32,7 @@ export function loadHyper(
   config: HyperswitchConfiguration
 ): Promise<HyperswitchSession> {
   setInitializing(true);
-  /*
-   * A presentPaymentSheet that never settled would otherwise block every later call with
-   * sheet_already_presented; native resolves that stale call when the next sheet is presented.
-   */
+  // A sheet call that never settled must not block the next one.
   setSheetPresented(false);
   return NativeHyperswitchModule.initialise(
     config.publishableKey,

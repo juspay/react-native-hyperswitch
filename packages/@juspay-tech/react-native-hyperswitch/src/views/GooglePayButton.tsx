@@ -8,6 +8,7 @@ import {
 import type { ViewProps, ViewStyle } from 'react-native';
 import { useWalletLaunch } from './useWalletLaunch';
 import { useWalletReady } from './useWalletReady';
+import { WalletButtonShimmer } from './WalletButtonShimmer';
 import { resolveGooglePayProps } from './walletButtonConfig';
 import type { PaymentSession } from '../types/definitions';
 import type { PaymentResult } from '../types/paymentresult';
@@ -67,7 +68,7 @@ export function GooglePayButton({
     onPaymentResult,
   });
 
-  useWalletReady({
+  const readiness = useWalletReady({
     wallet: 'google_pay',
     label: 'Google Pay',
     session,
@@ -80,8 +81,23 @@ export function GooglePayButton({
     colorScheme === 'dark' ? 'dark' : 'light'
   );
 
-  if (hidden || NativeHyperGooglePayButton == null) {
+  if (
+    hidden ||
+    NativeHyperGooglePayButton == null ||
+    readiness === 'unavailable'
+  ) {
     return null;
+  }
+
+  if (readiness === 'loading') {
+    return (
+      <WalletButtonShimmer
+        label="Google Pay"
+        borderRadius={borderRadius}
+        dark={colorScheme === 'dark'}
+        style={style}
+      />
+    );
   }
 
   return (

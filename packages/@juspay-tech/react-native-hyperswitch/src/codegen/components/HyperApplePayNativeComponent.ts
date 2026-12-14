@@ -1,15 +1,11 @@
-import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';
-import type { ViewProps } from 'react-native';
-import type {
-  Int32,
-  WithDefault,
-} from 'react-native/Libraries/Types/CodegenTypes';
+import { codegenNativeComponent } from 'react-native';
+import type { CodegenTypes, ViewProps } from 'react-native';
 
 export interface NativeProps extends ViewProps {
-  type?: WithDefault<Int32, 0>;
-  buttonStyle?: WithDefault<Int32, 2>;
-  buttonBorderRadius?: WithDefault<Int32, 4>;
-  disabled?: WithDefault<boolean, false>;
+  type?: CodegenTypes.WithDefault<CodegenTypes.Int32, 0>;
+  buttonStyle?: CodegenTypes.WithDefault<CodegenTypes.Int32, 2>;
+  buttonBorderRadius?: CodegenTypes.WithDefault<CodegenTypes.Int32, 4>;
+  disabled?: CodegenTypes.WithDefault<boolean, false>;
 }
 
 export default codegenNativeComponent<NativeProps>('HyperApplePayButton', {

@@ -1,21 +1,10 @@
 //
 //  NativePaymentElementView.mm
 //
-//  Fabric (New Architecture) host view for the PaymentElement and CVCWidget.
-//  Component name: "RCTNativePaymentWidget" (matches PaymentWidgetNativeComponent.ts)
-//
-//  Architecture:
-//    ┌─────────────────────────────────────────────────────────────────────┐
-//    │  NativePaymentElementView  (RCTViewComponentView — Fabric host)     │
-//    │    • receives props via updateProps (widgetType, sdkAuth, options)  │
-//    │    • fires events via RCTNativePaymentWidgetEventEmitter           │
-//    │    └── NativePaymentWidgetView  (inner UIView — actual widget)      │
-//    │          • registered in NativePaymentWidgetViewRegistry by tag     │
-//    └─────────────────────────────────────────────────────────────────────┘
+//  Fabric host view for HyperswitchPaymentWidget; NativePaymentWidgetView hosts the SDK's widget.
 //
 
 #import "NativePaymentElementView.h"
-#import "NativePaymentWidgetViewRegistry.h"
 
 #import <React/RCTBridgeModule.h>
 #import <React/RCTComponent.h>
@@ -23,28 +12,14 @@
 
 #include <folly/json.h>
 
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/ComponentDescriptors.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/EventEmitters.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/Props.h>
-#import <react/renderer/components/HyperswitchSdkReactNativeSpec/RCTComponentViewHelpers.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/ComponentDescriptors.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/EventEmitters.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/Props.h>
+#import <react/renderer/components/HyperswitchClientCoreSpec/RCTComponentViewHelpers.h>
 #import "RCTFabricComponentsPlugins.h"
 
-#if __has_include("HyperswitchSdkReactNative-Swift.h")
-#import "HyperswitchSdkReactNative-Swift.h"
-#else
-#import <HyperswitchSdkReactNative/HyperswitchSdkReactNative-Swift.h>
-#endif
-
-// Category to expose internal event block properties declared in the generated Swift header.
-@interface NativePaymentWidgetView (FabricEvents)
-@property (nonatomic, copy) RCTDirectEventBlock onPaymentResult;
-@property (nonatomic, copy) RCTDirectEventBlock onPaymentEvent;
-@property (nonatomic, copy) RCTDirectEventBlock onMessageAction;
-@property (nonatomic, copy, nullable) NSString *widgetType;
-@property (nonatomic, copy, nullable) NSString *sdkAuthorization;
-@property (nonatomic, copy, nullable) NSDictionary *options;
-- (void)didSetProps;
-@end
+#import "SDKSurfaces.h"
+#import "Hyperswitch-Swift.h"
 
 using namespace facebook::react;
 
@@ -61,22 +36,25 @@ static NSDictionary * _Nullable dynamicToDict(const folly::dynamic &dyn)
     return [obj isKindOfClass:[NSDictionary class]] ? (NSDictionary *)obj : nil;
 }
 
-@interface NativePaymentElementView () <RCTRCTNativePaymentWidgetViewProtocol>
+@interface NativePaymentElementView () <RCTHyperswitchPaymentWidgetViewProtocol>
 @end
 
 @implementation NativePaymentElementView {
     NativePaymentWidgetView *_widgetView;
+    // Props are applied before the event emitter is attached, so both are kept until there is one.
+    NSInteger _surfaceTag;
+    BOOL _sessionLost;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider
 {
-    return concreteComponentDescriptorProvider<RCTNativePaymentWidgetComponentDescriptor>();
+    return concreteComponentDescriptorProvider<HyperswitchPaymentWidgetComponentDescriptor>();
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
     if (self = [super initWithFrame:frame]) {
-        static const auto defaultProps = std::make_shared<const RCTNativePaymentWidgetProps>();
+        static const auto defaultProps = std::make_shared<const HyperswitchPaymentWidgetProps>();
         _props = defaultProps;
 
         _widgetView = [[NativePaymentWidgetView alloc] initWithFrame:frame];
@@ -92,16 +70,34 @@ static NSDictionary * _Nullable dynamicToDict(const folly::dynamic &dyn)
 - (void)prepareForRecycle
 {
     [super prepareForRecycle];
-    /* The callbacks stay: setupEventForwarding runs only in init, and they resolve
-       the current mount's _eventEmitter through weakSelf when they fire. */
-    [[NativePaymentWidgetViewRegistry shared] unregisterForTag:@(self.tag)];
+    // A recycled view must not keep showing the previous widget, nor speak for it.
+    [_widgetView teardown];
+    _surfaceTag = 0;
+    _sessionLost = NO;
 }
 
-- (void)willMoveToWindow:(nullable UIWindow *)newWindow
+- (void)updateEventEmitter:(const EventEmitter::Shared &)eventEmitter
 {
-    [super willMoveToWindow:newWindow];
-    if (newWindow == nil) {
-        [[NativePaymentWidgetViewRegistry shared] unregisterForTag:@(self.tag)];
+    [super updateEventEmitter:eventEmitter];
+    [self reportToJS];
+}
+
+/// Sends what JS has not been told yet: the surface tag, and a session tag that named no session.
+- (void)reportToJS
+{
+    auto em = std::dynamic_pointer_cast<const HyperswitchPaymentWidgetEventEmitter>(_eventEmitter);
+    if (!em) return;
+    if (_surfaceTag > 0) {
+        HyperswitchPaymentWidgetEventEmitter::OnSurface surface;
+        surface.surfaceTag = (int)_surfaceTag;
+        em->onSurface(std::move(surface));
+    }
+    if (_sessionLost) {
+        _sessionLost = NO;
+        const auto &props = *std::static_pointer_cast<HyperswitchPaymentWidgetProps const>(_props);
+        HyperswitchPaymentWidgetEventEmitter::OnSessionLost lost;
+        lost.sessionTag = props.sessionTag;
+        em->onSessionLost(std::move(lost));
     }
 }
 
@@ -110,23 +106,19 @@ static NSDictionary * _Nullable dynamicToDict(const folly::dynamic &dyn)
 - (void)updateProps:(Props::Shared const &)props
            oldProps:(Props::Shared const &)oldProps
 {
-    const auto &p = *std::static_pointer_cast<RCTNativePaymentWidgetProps const>(props);
+    const auto &p = *std::static_pointer_cast<HyperswitchPaymentWidgetProps const>(props);
 
     NSString *widgetType = [NSString stringWithUTF8String:p.widgetType.c_str()];
-    NSString *sdkAuth = [NSString stringWithUTF8String:p.sdkAuthorization.c_str()];
 
     _widgetView.widgetType = widgetType.length > 0 ? widgetType : nil;
-    _widgetView.sdkAuthorization = sdkAuth.length > 0 ? sdkAuth : nil;
+    _widgetView.sessionTag = @(p.sessionTag);
     _widgetView.options = dynamicToDict(p.options);
 
-    // Notify the inner view that all props have been applied. The old-arch bridge
-    // calls didSetProps:changedProps: automatically after KVC; Fabric does not.
-    [_widgetView didSetProps];
-
+    // `super` first: what the inner view reports while applying the props is read against them.
     [super updateProps:props oldProps:oldProps];
 
-    // Register after super so self.tag is the final Fabric-assigned tag.
-    [[NativePaymentWidgetViewRegistry shared] registerView:_widgetView forTag:@(self.tag)];
+    // Fabric does not call didSetProps: itself.
+    [_widgetView didSetProps];
 }
 
 - (void)layoutSubviews
@@ -141,15 +133,34 @@ static NSDictionary * _Nullable dynamicToDict(const folly::dynamic &dyn)
 {
     __weak NativePaymentElementView *weakSelf = self;
 
+    // The SDK's objects are found by the root tag of their surface on the SDK's React host.
+    _widgetView.surfaceOwner = ^id(NSNumber *rootTag) {
+        return HSOwnerOfSDKSurface(rootTag.integerValue);
+    };
+
+    _widgetView.onSurface = ^(NSNumber *surfaceTag) {
+        NativePaymentElementView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_surfaceTag = surfaceTag.integerValue;
+        [strongSelf reportToJS];
+    };
+
+    _widgetView.onSessionLost = ^{
+        NativePaymentElementView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_sessionLost = YES;
+        [strongSelf reportToJS];
+    };
+
     _widgetView.onPaymentResult = ^(NSDictionary *event) {
         NativePaymentElementView *strongSelf = weakSelf;
         if (!strongSelf) return;
-        auto em = std::dynamic_pointer_cast<const RCTNativePaymentWidgetEventEmitter>(strongSelf->_eventEmitter);
+        auto em = std::dynamic_pointer_cast<const HyperswitchPaymentWidgetEventEmitter>(strongSelf->_eventEmitter);
         if (!em) return;
 
-        NSString *payload = event[@"result"] ?: @"";
-        RCTNativePaymentWidgetEventEmitter::OnPaymentResult result;
-        result.eventName = std::string("onPaymentResult");
+        NSString *payload = event[@"payload"] ?: @"";
+        HyperswitchPaymentWidgetEventEmitter::OnPaymentResult result;
+        result.eventName = std::string("paymentResult");
         result.payload = std::string([payload UTF8String]);
         em->onPaymentResult(std::move(result));
     };
@@ -157,35 +168,22 @@ static NSDictionary * _Nullable dynamicToDict(const folly::dynamic &dyn)
     _widgetView.onPaymentEvent = ^(NSDictionary *event) {
         NativePaymentElementView *strongSelf = weakSelf;
         if (!strongSelf) return;
-        auto em = std::dynamic_pointer_cast<const RCTNativePaymentWidgetEventEmitter>(strongSelf->_eventEmitter);
+        auto em = std::dynamic_pointer_cast<const HyperswitchPaymentWidgetEventEmitter>(strongSelf->_eventEmitter);
         if (!em) return;
 
         NSString *eventName = event[@"eventName"] ?: @"";
+        NSString *payload = event[@"payload"] ?: @"";
 
-        RCTNativePaymentWidgetEventEmitter::OnPaymentEvent paymentEvent;
+        HyperswitchPaymentWidgetEventEmitter::OnPaymentEvent paymentEvent;
         paymentEvent.eventName = std::string([eventName UTF8String]);
+        paymentEvent.payload = std::string([payload UTF8String]);
         em->onPaymentEvent(std::move(paymentEvent));
-    };
-
-    _widgetView.onMessageAction = ^(NSDictionary *event) {
-        NativePaymentElementView *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        auto em = std::dynamic_pointer_cast<const RCTNativePaymentWidgetEventEmitter>(strongSelf->_eventEmitter);
-        if (!em) return;
-
-        RCTNativePaymentWidgetEventEmitter::OnMessageAction action;
-        action.paymentMethod = std::string([event[@"paymentMethod"] UTF8String] ?: "");
-        action.paymentMethodType = std::string([event[@"paymentMethodType"] UTF8String] ?: "");
-        action.index = [event[@"index"] intValue];
-        action.text = std::string([event[@"text"] UTF8String] ?: "");
-        em->onMessageAction(std::move(action));
     };
 }
 
 @end
 
-// Required by RCTFabricComponentsPlugins to auto-register the component under
-// the key declared in package.json's codegenConfig.ios.componentProvider.
+// Registers the component for codegenConfig.ios.componentProvider.
 Class<RCTComponentViewProtocol> NativePaymentElementViewCls(void)
 {
     return NativePaymentElementView.class;

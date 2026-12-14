@@ -1,0 +1,151 @@
+{
+  "clientCore": {
+    "commit": "0f4320bfc67a22ec30ba51fd90dcc5214f1add64",
+    "version": "1.14.0",
+    "submodules": {
+      "android": "38a04e242b7e22a593442f95211a3bc27dcd29df",
+      "ios": "6bc08a8508aeea338ee2af939df740249d5e6314",
+      "shared-code": "c7f6b3882db8176cc9c7423d3e435ccaefb84453"
+    },
+    "dirty": false
+  },
+  "entryFile": "index.payments.js",
+  "env": {
+    "keys": [
+      "HYPERSWITCH_INTEG_URL",
+      "HYPERSWITCH_PRODUCTION_URL",
+      "HYPERSWITCH_SANDBOX_URL",
+      "INTEG_ASSETS_END_POINT",
+      "PROD_ASSETS_END_POINT",
+      "SANDBOX_ASSETS_END_POINT",
+      "SENTRY_DSN",
+      "SENTRY_ENABLE_NATIVE",
+      "SENTRY_ENV"
+    ],
+    "sentryDsn": false,
+    "sentryEnableNative": false
+  },
+  "nativeDependencies": [
+    "@juspay-tech/react-native-hyperswitch-netcetera-3ds",
+    "@juspay-tech/react-native-hyperswitch-paypal",
+    "@juspay-tech/react-native-hyperswitch-scancard",
+    "@sentry/react-native",
+    "react-native-inappbrowser-reborn",
+    "react-native-safe-area-context",
+    "react-native-svg"
+  ],
+  "variants": {
+    "0.82": {
+      "reactNative": "0.82.1",
+      "react": "19.1.1",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.82/ios/hyperswitch.payments.bundle",
+          "sha256": "a0da5f70e8486cd47917a77412f0fe4ed02859759bc68436e96f2329f36fd505",
+          "bytes": 4614202
+        },
+        "android": {
+          "path": "bundles/0.82/android/hyperswitch.payments.bundle",
+          "sha256": "f61e2d7bd1a6f04b2c49bc7f11efdb9c05b8480e7f4d8789b42ef605c6c71a9c",
+          "bytes": 4622341
+        }
+      }
+    },
+    "0.83": {
+      "reactNative": "0.83.10",
+      "react": "19.2.0",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.83/ios/hyperswitch.payments.bundle",
+          "sha256": "a77771d511c93f5e9dd6339e4965cdfe177146fbb5c0e242fcda0dbff54b28b7",
+          "bytes": 4644517
+        },
+        "android": {
+          "path": "bundles/0.83/android/hyperswitch.payments.bundle",
+          "sha256": "12d1c76ead00771526a42de5b320bea0b8b4faca5aa1945287ac5f96731770ab",
+          "bytes": 4652858
+        }
+      }
+    },
+    "0.84": {
+      "reactNative": "0.84.1",
+      "react": "19.2.3",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.84/ios/hyperswitch.payments.bundle",
+          "sha256": "6bb593ff8ed4b149b26a3209dc489808e99c8549d3147bd04a67f10e8a73dee5",
+          "bytes": 4520539
+        },
+        "android": {
+          "path": "bundles/0.84/android/hyperswitch.payments.bundle",
+          "sha256": "0bfd8786751d8954d659731d2b39d6f010bf3ea5336ea58033929d926d35d7f8",
+          "bytes": 4527934
+        }
+      }
+    },
+    "0.85": {
+      "reactNative": "0.85.3",
+      "react": "19.2.3",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.85/ios/hyperswitch.payments.bundle",
+          "sha256": "e257f073992ebbef921e24ba3fd66c3ebab3d0926f067ddc0f8d49c0941c3fa0",
+          "bytes": 4524877
+        },
+        "android": {
+          "path": "bundles/0.85/android/hyperswitch.payments.bundle",
+          "sha256": "ef0e8466edce43756f09a8e2be047c88592837e5050ff3d138ddd7bd546878ec",
+          "bytes": 4529329
+        }
+      }
+    },
+    "0.86": {
+      "reactNative": "0.86.3",
+      "react": "19.2.3",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.86/ios/hyperswitch.payments.bundle",
+          "sha256": "517314ee96e9c5da6b88e4efdc0725d6614345bd7a39834261f080537fbfd2a2",
+          "bytes": 4416131
+        },
+        "android": {
+          "path": "bundles/0.86/android/hyperswitch.payments.bundle",
+          "sha256": "9fc3a18ba513ad2517505be33218e48c77f1f01c17eb422bac20d09a4739f9ac",
+          "bytes": 4421257
+        }
+      }
+    },
+    "0.87": {
+      "reactNative": "0.87.1",
+      "react": "19.2.3",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.87/ios/hyperswitch.payments.bundle",
+          "sha256": "6087a7106ae1d1c3c14abac849c2c48834f60d79db743e2d1d594f11ebba0ee3",
+          "bytes": 4414538
+        },
+        "android": {
+          "path": "bundles/0.87/android/hyperswitch.payments.bundle",
+          "sha256": "212411eaea7534e8a1448b9b57b0cafc8404f558cc40888eb5c0323f4486731e",
+          "bytes": 4420009
+        }
+      }
+    },
+    "0.88": {
+      "reactNative": "0.88.0",
+      "react": "19.3.0",
+      "bundles": {
+        "ios": {
+          "path": "bundles/0.88/ios/hyperswitch.payments.bundle",
+          "sha256": "e84fc321d892cf57ef30642debde2d3268a72050718ff067f96be86dfd6c98bd",
+          "bytes": 4421010
+        },
+        "android": {
+          "path": "bundles/0.88/android/hyperswitch.payments.bundle",
+          "sha256": "0b4c8bf3ac995e23c95859d4945df3fe3599e9b0915f84148f070c1d1ce67753",
+          "bytes": 4424899
+        }
+      }
+    }
+  }
+}

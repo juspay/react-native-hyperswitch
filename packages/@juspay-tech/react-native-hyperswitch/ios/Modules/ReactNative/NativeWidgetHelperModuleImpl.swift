@@ -1,66 +1,25 @@
 //
 //  NativeWidgetHelperModuleImpl.swift
-//  Hyperswitch
+//  HyperswitchSdkReactNative
 //
-//  Swift implementation for NativeWidgetHelperModule TurboModule.
-//  Provides widget operations: confirmPayment, updateIntentInit, updateIntentComplete
-//
-//  Called from MERCHANT APP's JS layer with OUTER view tags (NativePaymentWidgetView.reactTag).
-//  Uses registry.view(forTag:) to find views by outer tag.
-//
-//  Created by Kuntimaddi Manideep on 02/08/26.
 //
 
 import Foundation
-import React
+internal import React
 
 @objc(NativeWidgetHelperModuleImpl)
-public class NativeWidgetHelperModuleImpl: NSObject {
-    
-    @objc public static let shared = NativeWidgetHelperModuleImpl()
-    
-    private override init() {
-        super.init()
-    }
-    
-    @objc public func confirmPayment(
-        reactTag: NSNumber,
-        callback: @escaping RCTResponseSenderBlock
-    ) {
-        DispatchQueue.main.async {
-            guard let view = NativePaymentWidgetRegistry.shared.view(forTag: reactTag) else {
-                callback([["status": "failed", "message": "Widget view not found for tag \(reactTag)"]])
-                return
-            }
-            view.confirmPayment(callback)
+final class NativeWidgetHelperModuleImpl: NSObject {
+
+    /// [surfaceOwner]: the SDK widget a surface tag resolves to; nil once that surface is gone.
+    @objc func confirmPayment(surfaceOwner: AnyObject?, callback: @escaping RCTResponseSenderBlock) {
+        guard let view = (surfaceOwner as? PaymentWidget)?.superview as? NativePaymentWidgetView else {
+            return callback([ResultJSON.failure(code: "WIDGET_UNAVAILABLE", message: "The payment widget has no React root.")])
         }
-    }
-    
-    @objc public func updateIntentInit(
-        reactTag: NSNumber,
-        callback: @escaping RCTResponseSenderBlock
-    ) {
-        DispatchQueue.main.async {
-            guard let view = NativePaymentWidgetRegistry.shared.view(forTag: reactTag) else {
-                callback([["status": "failed", "message": "Widget view not found for tag \(reactTag)"]])
-                return
-            }
-            view.updateIntentInit(callback)
-        }
-    }
-    
-    @objc public func updateIntentComplete(
-        reactTag: NSNumber,
-        sdkAuthorization: String,
-        callback: @escaping RCTResponseSenderBlock
-    ) {
-        DispatchQueue.main.async {
-            guard let view = NativePaymentWidgetRegistry.shared.view(forTag: reactTag) else {
-                callback([["status": "failed", "message": "Widget view not found for tag \(reactTag)"]])
-                return
-            }
-            view.updateIntentComplete(sdkAuthorization: sdkAuthorization, resolve: callback)
+        var answered = false
+        view.confirmPayment { json in
+            guard !answered else { return }
+            answered = true
+            callback([json])
         }
     }
 }
-
