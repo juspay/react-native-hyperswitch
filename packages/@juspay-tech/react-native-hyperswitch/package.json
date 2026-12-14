@@ -12,9 +12,22 @@
     "lib",
     "android",
     "ios",
-    "cpp",
     "*.podspec",
     "react-native.config.js",
+    "bundle-manifest.json",
+    "bundles",
+    "client-core/LICENSE",
+    "client-core/ios/hyperswitchSDK/Shared",
+    "client-core/ios/hyperswitchSDK/ReactNative",
+    "client-core/ios/hyperswitchSDK/Core",
+    "client-core/ios/hyperswitchSDK/Include",
+    "client-core/ios/hyperswitchSDK/PrivacyInfo.xcprivacy",
+    "client-core/android/hyperswitch-sdk-android/consumer-rules.pro",
+    "client-core/android/hyperswitch-sdk-android/src/main/kotlin",
+    "client-core/android/hyperswitch-sdk-android/src/main/res",
+    "client-core/android/hyperswitch-sdk-android-react-native/src/main",
+    "client-core/android/hyperswitch-sdk-android-api/src/main",
+    "!client-core/**/*.bundle",
     "!ios/build",
     "!android/build",
     "!android/gradle",
@@ -24,16 +37,19 @@
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
-    "!**/.*",
-    "tsconfig.build.json",
-    "scripts/rewrite-imports.js"
+    "!**/.*"
   ],
   "scripts": {
     "example": "yarn workspace @juspay-tech/react-native-hyperswitch-example",
     "test": "jest",
     "typecheck": "tsc",
     "lint": "eslint \"**/*.{tsx,res}\"",
-    "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
+    "clean": "del-cli android/build ../../../example/android/build ../../../example/android/app/build ../../../example/ios/build lib",
+    "sync:core": "node scripts/sync-core-native.mjs",
+    "sync:specs": "node scripts/sync-core-specs.mjs",
+    "build:bundles": "node scripts/build-bundles.mjs",
+    "verify:pack": "node scripts/verify-pack.mjs",
+    "prepack": "node scripts/sync-core-native.mjs && node scripts/sync-core-specs.mjs --check && node scripts/check-android-manifest.mjs && node scripts/build-bundles.mjs --check",
     "prepare": "bob build && rollup -c && tsc -p tsconfig.build.json"
   },
   "keywords": [
@@ -92,7 +108,7 @@
   "peerDependencies": {
     "@sentry/react-native": "*",
     "react": "*",
-    "react-native": "*",
+    "react-native": ">=0.82.0",
     "react-native-inappbrowser-reborn": "*",
     "react-native-svg": "*",
     "react-native-webview": "*"
@@ -101,6 +117,12 @@
     "preset": "@react-native/jest-preset",
     "modulePathIgnorePatterns": [
       "<rootDir>/example/node_modules",
+      "<rootDir>/lib/",
+      "<rootDir>/client-core/"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "<rootDir>/client-core/",
       "<rootDir>/lib/"
     ]
   },
@@ -129,22 +151,19 @@
     ]
   },
   "codegenConfig": {
-    "name": "HyperswitchSdkReactNativeSpec",
+    "name": "HyperswitchClientCoreSpec",
     "type": "all",
     "jsSrcsDir": "src/codegen",
     "android": {
-      "javaPackageName": "com.hyperswitchsdkreactnative"
+      "javaPackageName": "io.hyperswitch.react.codegen"
     },
     "ios": {
       "modulesProvider": {
         "NativeHyperswitchModule": "NativeHyperswitchModule",
-        "NativeWidgetHelperModule": "NativeWidgetHelperModule",
-        "HyperHeadless": "HyperHeadlessModule",
-        "HyperModule": "HyperModule"
+        "NativeWidgetHelperModule": "NativeWidgetHelperModule"
       },
       "componentProvider": {
-        "ApplePayView": "ApplePayView",
-        "RCTNativePaymentWidget": "NativePaymentElementView",
+        "HyperswitchPaymentWidget": "NativePaymentElementView",
         "HyperApplePayButton": "HyperApplePayButtonView"
       }
     }

@@ -1,12 +1,12 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import {
-  UIManager,
-  findNodeHandle,
-  type ViewStyle,
-  Platform,
-} from 'react-native';
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+} from 'react';
+import type { ViewStyle } from 'react-native';
 import NativePaymentWidgetImpl from './PaymentWidgetBridge';
-import { registerWidget, unregisterWidget } from '../widget/WidgetRegistry';
 import type { PaymentSheetConfiguration } from '../types/PaymentSheetConfiguration';
 import { useHyperElementsContext } from '../context/HyperElements';
 import {
@@ -24,6 +24,9 @@ import { mapNativeResponseToPaymentResult } from '../native/NativeResponseMapper
 import NativeWidgetHelperModule from '../codegen/modules/NativeWidgetHelperModule';
 import { useNativeViewTag } from './useNativeViewTag';
 import { usePaymentMessages } from './usePaymentMessages';
+import { useSessionTag } from './useSessionTag';
+import { useWidgetSurface } from './useWidgetSurface';
+import { toCoreSubscribedEvents, toMerchantEvent } from '../utils/EventNames';
 
 type PaymentElementProps = {
   widgetId: string;
@@ -43,22 +46,9 @@ export const PaymentElement = forwardRef<
   const { paymentSessionConfig, hyperswitchConfig } = useHyperElementsContext();
   const viewRef = useRef(null);
   const messages = usePaymentMessages(options);
-  const viewTag = useNativeViewTag(viewRef, onReady);
-
-  useEffect(() => {
-    if (viewTag === undefined) return undefined;
-    registerWidget(widgetId, viewTag);
-    return () => unregisterWidget(widgetId);
-  }, [viewTag, widgetId]);
-
-  // Old-arch view manager command "1": tells the native view to attach itself
-  // to the active payment session. Without it the widget mounts but renders
-  // an empty container on Paper.
-  useEffect(() => {
-    if (viewTag !== undefined) {
-      UIManager.dispatchViewManagerCommand(viewTag, 1, []);
-    }
-  }, [viewTag]);
+  useNativeViewTag(viewRef, onReady);
+  const session = useSessionTag(paymentSessionConfig?.sdkAuthorization);
+  const { surfaceTag, onSurface } = useWidgetSurface(widgetId);
 
   useImperativeHandle(
     ref,
@@ -73,26 +63,23 @@ export const PaymentElement = forwardRef<
             message: 'Widget not ready',
           });
         }
-        const id =
-          findNodeHandle(
-            viewRef.current as Parameters<typeof findNodeHandle>[0]
-          ) ?? -1;
-        if (id === -1) {
+        // Known once the native view has created the widget for the session.
+        const tag = surfaceTag.current;
+        if (tag === undefined) {
           return Promise.resolve({
             status: 'failed',
-            type: 'widget_not_ready',
-            message: 'Unable to find native view handle',
+            type: 'WIDGET_NOT_READY',
+            message: 'Widget not ready',
           });
         }
         return new Promise<PaymentResult>((resolve) => {
-          NativeWidgetHelperModule.confirmPayment(id, (raw) => {
+          NativeWidgetHelperModule.confirmPayment(tag, (raw) => {
             resolve(mapNativeResponseToPaymentResult(raw));
           });
         });
       },
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [viewTag]
+    [surfaceTag]
   );
 
   const warningEmitted = useRef(false);
@@ -118,6 +105,20 @@ export const PaymentElement = forwardRef<
     }
   }, [options, onChange]);
 
+  const subscribedEvents = options?.subscribedEvents as string[] | undefined;
+
+  // The SDK bundle uses its own event names; merchants keep the public ones.
+  const nativeConfiguration = useMemo(
+    () =>
+      messages.configuration === undefined
+        ? undefined
+        : ({
+            ...messages.configuration,
+            subscribedEvents: toCoreSubscribedEvents(subscribedEvents),
+          } as Record<string, unknown>),
+    [messages.configuration, subscribedEvents]
+  );
+
   const onPaymentResultInternal = (
     event: NativeEventEnvelope & {
       nativeEvent: {
@@ -129,29 +130,29 @@ export const PaymentElement = forwardRef<
   ) => {
     onPaymentResult(
       mapNativeResponseToPaymentResult(
-        Platform.OS === 'ios'
-          ? (event.nativeEvent.result ?? '')
-          : (event.nativeEvent.payload ?? '')
+        event.nativeEvent.payload ?? event.nativeEvent.result ?? ''
       )
     );
   };
 
   const onPaymentEventInternal = (event: PaymentEventNative) => {
-    onChange?.(event.nativeEvent);
+    onChange?.(toMerchantEvent(event.nativeEvent, subscribedEvents));
   };
 
   return (
     <NativePaymentWidgetImpl
       ref={viewRef}
-      sdkAuthorization={paymentSessionConfig?.sdkAuthorization ?? ''}
+      sessionTag={session.tag ?? 0}
       widgetType="widgetPaymentSheet"
       onPaymentEvent={onPaymentEventInternal}
       onMessageAction={(event) => messages.dispatch(event.nativeEvent)}
       onPaymentResult={onPaymentResultInternal}
+      onSurface={onSurface}
+      onSessionLost={session.refresh}
       options={{
         hyperswitchConfig: hyperswitchConfig || undefined,
         paymentSessionConfig: paymentSessionConfig || undefined,
-        configuration: messages.configuration,
+        configuration: nativeConfiguration,
       }}
       style={{ ...style, flex: 1 }}
     />

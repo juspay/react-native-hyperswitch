@@ -13,6 +13,7 @@
   },
   "workspaces": [
     "packages/@juspay-tech/*",
+    "!packages/@juspay-tech/hyperswitch-client-core",
     "example"
   ],
   "devDependencies": {

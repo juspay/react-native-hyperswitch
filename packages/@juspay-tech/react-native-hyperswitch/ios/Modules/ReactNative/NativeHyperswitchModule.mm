@@ -1,37 +1,37 @@
 #import "NativeHyperswitchModule.h"
 #import <React/RCTComponent.h>
 #import <memory>
-#if __has_include("HyperswitchSdkReactNative-Swift.h")
-#import "HyperswitchSdkReactNative-Swift.h"
-#else
-// When using use_frameworks! :linkage => :static in Podfile
-#import <HyperswitchSdkReactNative/HyperswitchSdkReactNative-Swift.h>
-#endif
+#import "SDKSurfaces.h"
+#import "Hyperswitch-Swift.h"
 
-/**
- * ObjC/TurboModule bridge for NativeHyperswitchModule.
- *
- * All business logic lives in NativeHyperswitchModuleImpl.swift (Swift singleton).
- * This file is responsible only for:
- *   1. Registering the module under the exact name "NativeHyperswitchModule"
- *      (must match TurboModuleRegistry.get('NativeHyperswitchModule') in TS)
- *   2. Forwarding every RCT_EXPORT_METHOD call to the Swift impl
- *   3. Wiring up the TurboModule JSI spec for New Architecture
- */
-@implementation NativeHyperswitchModule
+// Bridge for NativeHyperswitchModule; NativeHyperswitchModuleImpl.swift does the work.
+@implementation NativeHyperswitchModule {
+    NativeHyperswitchModuleImpl *_impl;
+}
 
-@synthesize viewRegistry_DEPRECATED = _viewRegistry_DEPRECATED;
+- (instancetype)init
+{
+    if (self = [super init]) {
+        _impl = [NativeHyperswitchModuleImpl new];
+        _impl.surfaceOwner = ^id(NSNumber *rootTag) {
+            return HSOwnerOfSDKSurface(rootTag.integerValue);
+        };
+    }
+    return self;
+}
 
-// RCT_EXPORT_MODULE() without arguments uses the ObjC class name as the module
-// name, which is "NativeHyperswitchModule" — exactly what the JS spec expects.
+// The React instance this module serves is going away (a reload, the app closing its host).
+- (void)invalidate
+{
+    NativeHyperswitchModuleImpl *impl = _impl;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [impl invalidate];
+    });
+}
+
+// The module name is the class name, which the JS spec looks up.
 RCT_EXPORT_MODULE()
 
-// ---------------------------------------------------------------------------
-// initialise
-// JS: initialise(publishableKey, platformPublishableKey, profileId, environment, customEndpoints)
-// Android: initialise(String publishableKey, String platformPublishableKey,
-//                     String profileId, String environment, ReadableMap customEndpoints, Promise)
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(initialise:(nonnull NSString *)publishableKey
                   platformPublishableKey:(nonnull NSString *)platformPublishableKey
                   profileId:(nonnull NSString *)profileId
@@ -49,33 +49,15 @@ RCT_EXPORT_METHOD(initialise:(nonnull NSString *)publishableKey
                                              reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// presentPaymentSheet
-// JS: presentPaymentSheet(params: { hyperswitchConfig, paymentSessionConfig, configuration })
-// Android: presentPaymentSheet(ReadableMap params, Promise)
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(presentPaymentSheet:(nonnull NSDictionary *)params
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
 {
-    __weak NativeHyperswitchModule *weakSelf = self;
     [[self moduleImpl] presentPaymentSheet:params
-                           onMessageAction:^(NSDictionary *action) {
-        NativeHyperswitchModule *strongSelf = weakSelf;
-        if (strongSelf && strongSelf->_eventEmitterCallback) {
-            [strongSelf emitOnPaymentSheetMessageAction:action];
-        }
-    }
                                    resolve:resolve
                                     reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// getCustomerSavedPaymentMethods
-// JS: getCustomerSavedPaymentMethods(params?: Object)
-// iOS codegen: getCustomerSavedPaymentMethods(NSDictionary *params, Promise)
-// Android: getCustomerSavedPaymentMethods(@Nullable ReadableMap params, Promise)
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(getCustomerSavedPaymentMethods:(nonnull NSDictionary *)params
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
@@ -85,10 +67,6 @@ RCT_EXPORT_METHOD(getCustomerSavedPaymentMethods:(nonnull NSDictionary *)params
                                                reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// getCustomerLastUsedPaymentMethodData
-// JS / Android: getCustomerLastUsedPaymentMethodData(): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(getCustomerLastUsedPaymentMethodData:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
 {
@@ -96,10 +74,6 @@ RCT_EXPORT_METHOD(getCustomerLastUsedPaymentMethodData:(nonnull RCTPromiseResolv
                                                                 reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// getCustomerDefaultSavedPaymentMethodData
-// JS / Android: getCustomerDefaultSavedPaymentMethodData(): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(getCustomerDefaultSavedPaymentMethodData:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
 {
@@ -107,10 +81,6 @@ RCT_EXPORT_METHOD(getCustomerDefaultSavedPaymentMethodData:(nonnull RCTPromiseRe
                                                                      reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// getCustomerSavedPaymentMethodData  ← NEW — not present in previous iOS module
-// JS / Android: getCustomerSavedPaymentMethodData(): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(getCustomerSavedPaymentMethodData:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
 {
@@ -118,10 +88,6 @@ RCT_EXPORT_METHOD(getCustomerSavedPaymentMethodData:(nonnull RCTPromiseResolveBl
                                                               reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// confirmWithCustomerLastUsedPaymentMethod
-// JS / Android: confirmWithCustomerLastUsedPaymentMethod(reactTag: number): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(confirmWithCustomerLastUsedPaymentMethod:(double)reactTag
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
@@ -131,10 +97,6 @@ RCT_EXPORT_METHOD(confirmWithCustomerLastUsedPaymentMethod:(double)reactTag
                                                          reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// confirmWithCustomerDefaultPaymentMethod
-// JS / Android: confirmWithCustomerDefaultPaymentMethod(reactTag: number): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(confirmWithCustomerDefaultPaymentMethod:(double)reactTag
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
@@ -144,10 +106,6 @@ RCT_EXPORT_METHOD(confirmWithCustomerDefaultPaymentMethod:(double)reactTag
                                                         reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// confirmWithCustomerPaymentToken
-// JS / Android: confirmWithCustomerPaymentToken(reactTag: number, token: string): Promise<string>
-// ---------------------------------------------------------------------------
 RCT_EXPORT_METHOD(confirmWithCustomerPaymentToken:(double)reactTag
                   token:(nonnull NSString *)token
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
@@ -178,6 +136,13 @@ RCT_EXPORT_METHOD(getWalletSession:(nonnull NSDictionary *)params
     [[self moduleImpl] getWalletSessionWithParams:params resolve:resolve reject:reject];
 }
 
+RCT_EXPORT_METHOD(getSessionTag:(nonnull NSString *)sdkAuthorization
+                  resolve:(nonnull RCTPromiseResolveBlock)resolve
+                  reject:(nonnull RCTPromiseRejectBlock)reject)
+{
+    [[self moduleImpl] getSessionTag:sdkAuthorization resolve:resolve reject:reject];
+}
+
 RCT_EXPORT_METHOD(isWalletEligible:(nonnull NSString *)wallet
                   resolve:(nonnull RCTPromiseResolveBlock)resolve
                   reject:(nonnull RCTPromiseRejectBlock)reject)
@@ -192,11 +157,24 @@ RCT_EXPORT_METHOD(launchWallet:(nonnull NSString *)wallet
     [[self moduleImpl] launchWalletWithWallet:wallet resolve:resolve reject:reject];
 }
 
-// ---------------------------------------------------------------------------
-// TurboModule (New Architecture) — JSI spec wiring
-// The generated spec class name follows codegen convention:
-//   NativeHyperswitchModuleSpec  →  NativeHyperswitchModuleSpecJSI
-// ---------------------------------------------------------------------------
+RCT_EXPORT_METHOD(updateIntentInit:(nonnull NSString *)sdkAuthorization
+                  resolve:(nonnull RCTPromiseResolveBlock)resolve
+                  reject:(nonnull RCTPromiseRejectBlock)reject)
+{
+    [[self moduleImpl] updateIntentInit:sdkAuthorization resolve:resolve reject:reject];
+}
+
+RCT_EXPORT_METHOD(updateIntentComplete:(nonnull NSString *)sdkAuthorization
+                  newSdkAuthorization:(nonnull NSString *)newSdkAuthorization
+                  resolve:(nonnull RCTPromiseResolveBlock)resolve
+                  reject:(nonnull RCTPromiseRejectBlock)reject)
+{
+    [[self moduleImpl] updateIntentComplete:sdkAuthorization
+                        newSdkAuthorization:newSdkAuthorization
+                                    resolve:resolve
+                                     reject:reject];
+}
+
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {
@@ -213,13 +191,9 @@ RCT_EXPORT_METHOD(launchWallet:(nonnull NSString *)wallet
     return dispatch_get_main_queue();
 }
 
-// ---------------------------------------------------------------------------
-// Private helpers
-// ---------------------------------------------------------------------------
-
 - (NativeHyperswitchModuleImpl *)moduleImpl
 {
-    return NativeHyperswitchModuleImpl.shared;
+    return _impl;
 }
 
 @end

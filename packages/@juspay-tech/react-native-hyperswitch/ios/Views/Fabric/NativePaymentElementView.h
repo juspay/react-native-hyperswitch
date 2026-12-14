@@ -1,11 +1,7 @@
 //
 //  NativePaymentElementView.h
 //
-//  Fabric (New Architecture) component for RCTNativePaymentWidget.
-//  Matches Android's PaymentElementViewManager (view name "RCTNativePaymentWidget").
-//
-//  Old arch uses requireNativeComponent('NativePaymentWidget') →  NativePaymentWidget.swift
-//  New arch uses codegenNativeComponent('RCTNativePaymentWidget') →  this file
+//  Fabric component for HyperswitchPaymentWidget.
 //
 
 #pragma once

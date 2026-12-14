@@ -13,18 +13,28 @@ import {
   mapNativeResponseToPaymentResult,
   parseNativeResponse,
 } from '../native/NativeResponseMapper';
-import { getWidget } from '../widget/WidgetRegistry';
+import { getWidget, isWidgetMounted } from '../widget/WidgetRegistry';
 
-function getReactTag(widgetId?: string): number {
+/** The tag native resolves CVC widget `widgetId` by; undefined until its view exists. */
+function getSurfaceTag(widgetId?: string): number | undefined {
   if (!widgetId) {
     throw new Error('A widgetId is required to confirm a saved payment method');
   }
-
-  const reactTag = getWidget(widgetId);
-  if (reactTag === undefined) {
+  if (!isWidgetMounted(widgetId)) {
     throw new Error(`Widget ${widgetId} not found or not mounted`);
   }
-  return reactTag;
+  return getWidget(widgetId);
+}
+
+/** What native answers when the tag it is given names no CVC widget. */
+function cvcWidgetNotReady(widgetId?: string): PaymentResult {
+  return mapNativeResponseToPaymentResult(
+    JSON.stringify({
+      status: 'failed',
+      code: 'NO_WIDGET',
+      message: `CvcWidget ${widgetId} is not ready`,
+    })
+  );
 }
 
 type RawCustomerPaymentMethod = Omit<
@@ -83,9 +93,11 @@ export function createCustomerSavedPaymentMethodsSession(): CustomerSavedPayment
     async confirmWithCustomerLastUsedPaymentMethod(args?: {
       id?: string;
     }): Promise<PaymentResult> {
+      const surfaceTag = getSurfaceTag(args?.id);
+      if (surfaceTag === undefined) return cvcWidgetNotReady(args?.id);
       const raw =
         await NativeHyperswitchModule.confirmWithCustomerLastUsedPaymentMethod(
-          getReactTag(args?.id)
+          surfaceTag
         );
       return mapNativeResponseToPaymentResult(raw);
     },
@@ -93,9 +105,11 @@ export function createCustomerSavedPaymentMethodsSession(): CustomerSavedPayment
     async confirmWithCustomerDefaultPaymentMethod(args?: {
       id?: string;
     }): Promise<PaymentResult> {
+      const surfaceTag = getSurfaceTag(args?.id);
+      if (surfaceTag === undefined) return cvcWidgetNotReady(args?.id);
       const raw =
         await NativeHyperswitchModule.confirmWithCustomerDefaultPaymentMethod(
-          getReactTag(args?.id)
+          surfaceTag
         );
       return mapNativeResponseToPaymentResult(raw);
     },
@@ -110,16 +124,17 @@ export async function getCustomerSavedPaymentMethods(
   const payload = {
     hyperswitchConfig,
     paymentSessionConfig,
-    configuration : {
+    configuration: {
       ...configuration,
-      paymentMethodLayout : {
-        savedMethodCustomization : {
-          hiddenPaymentMethods : configuration?.hiddenPaymentMethods ?? [],
+      paymentMethodLayout: {
+        savedMethodCustomization: {
+          hiddenPaymentMethods: configuration?.hiddenPaymentMethods ?? [],
         },
-      }
+      },
     },
   };
-  const raw = await NativeHyperswitchModule.getCustomerSavedPaymentMethods(payload);
+  const raw =
+    await NativeHyperswitchModule.getCustomerSavedPaymentMethods(payload);
   const { status, code, message } = parseNativeResponse(raw);
   // Android reports failures as status "failed", iOS as code "error".
   if (status === 'failed' || code === 'error') {

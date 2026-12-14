@@ -4,28 +4,11 @@ import type {
   PaymentSessionConfiguration,
 } from '../types/definitions';
 import {
-  updateIntentInitForAllWidgets,
-  updateIntentCompleteForAllWidgets,
-} from '../widget/WidgetRegistry';
-import {
   bindGetCustomerSavedPaymentMethods,
   bindGetWalletSession,
   bindPresentPaymentSheet,
+  bindUpdateIntent,
 } from './binders';
-
-export async function updateIntent(
-  intentResolver: () => Promise<PaymentSessionConfiguration>
-): Promise<void> {
-  let newIntent: PaymentSessionConfiguration;
-  try {
-    await updateIntentInitForAllWidgets();
-    newIntent = await intentResolver();
-    await updateIntentCompleteForAllWidgets(newIntent.sdkAuthorization);
-  } catch {
-    await updateIntentCompleteForAllWidgets('');
-    return;
-  }
-}
 
 export function createPaymentSession(
   hyperswitchConfig: HyperswitchConfiguration,
@@ -37,6 +20,6 @@ export function createPaymentSession(
     getCustomerSavedPaymentMethods:
       bindGetCustomerSavedPaymentMethods(bindings),
     getWalletSession: bindGetWalletSession(bindings),
-    updateIntent,
+    updateIntent: bindUpdateIntent(bindings),
   };
 }

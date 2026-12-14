@@ -98,3 +98,7 @@ nitrogen/
 lib/**
 
 .yarn/*
+# Bundle-time configuration (scripts/build-bundles.mjs)
+.env.bundle
+# Copy of the client-core sources (scripts/sync-core-native.mjs)
+/client-core/

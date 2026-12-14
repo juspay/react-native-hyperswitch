@@ -8,6 +8,7 @@ import {
 import type { ViewProps, ViewStyle } from 'react-native';
 import { useWalletLaunch } from './useWalletLaunch';
 import { useWalletReady } from './useWalletReady';
+import { WalletButtonShimmer } from './WalletButtonShimmer';
 import { resolveApplePayProps } from './walletButtonConfig';
 import type { PaymentSession } from '../types/definitions';
 import type { PaymentResult } from '../types/paymentresult';
@@ -70,7 +71,7 @@ export function ApplePayButton({
     onPaymentResult,
   });
 
-  useWalletReady({
+  const readiness = useWalletReady({
     wallet: 'apple_pay',
     label: 'Apple Pay',
     session,
@@ -83,8 +84,23 @@ export function ApplePayButton({
     colorScheme === 'dark' ? 'dark' : 'light'
   );
 
-  if (hidden || NativeHyperApplePayButton == null) {
+  if (
+    hidden ||
+    NativeHyperApplePayButton == null ||
+    readiness === 'unavailable'
+  ) {
     return null;
+  }
+
+  if (readiness === 'loading') {
+    return (
+      <WalletButtonShimmer
+        label="Apple Pay"
+        borderRadius={borderRadius}
+        dark={colorScheme === 'dark'}
+        style={style}
+      />
+    );
   }
 
   return (

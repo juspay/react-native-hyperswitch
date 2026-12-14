@@ -1,0 +1,12 @@
+{
+  "//": "One SDK bundle per supported React Native minor; each entry is the toolchain of @react-native-community/template at that version. After adding one: yarn build:bundles --update-locks --only <minor>.",
+  "variants": {
+    "0.82": { "react-native": "0.82.1", "react": "19.1.1", "cli": "20.0.0" },
+    "0.83": { "react-native": "0.83.10", "react": "19.2.0", "cli": "20.0.0" },
+    "0.84": { "react-native": "0.84.1", "react": "19.2.3", "cli": "20.1.0" },
+    "0.85": { "react-native": "0.85.3", "react": "19.2.3", "cli": "20.1.0" },
+    "0.86": { "react-native": "0.86.3", "react": "19.2.3", "cli": "20.1.0" },
+    "0.87": { "react-native": "0.87.1", "react": "19.2.3", "cli": "20.2.0" },
+    "0.88": { "react-native": "0.88.0", "react": "19.3.0", "cli": "20.2.0" }
+  }
+}

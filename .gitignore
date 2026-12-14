@@ -25,6 +25,7 @@ lerna-debug.log*
 # Build artifacts
 lib/
 build/
+.build/
 dist/
 
 # Coverage

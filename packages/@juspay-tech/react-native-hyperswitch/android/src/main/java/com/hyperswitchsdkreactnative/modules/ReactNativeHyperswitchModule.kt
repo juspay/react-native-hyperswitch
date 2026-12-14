@@ -1,738 +1,472 @@
 package com.hyperswitchsdkreactnative.modules
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.UIManagerHelper
-import com.facebook.react.uimanager.common.UIManagerType
-import com.hyperswitchsdkreactnative.BuildConfig
-import com.hyperswitchsdkreactnative.NativeHyperswitchModuleSpec
-import com.hyperswitchsdkreactnative.model.MessageActionEvent
+import com.hyperswitchsdkreactnative.glue.Once
+import com.hyperswitchsdkreactnative.glue.PendingIntentUpdate
+import com.hyperswitchsdkreactnative.glue.ResultJson
+import com.hyperswitchsdkreactnative.glue.WrapperSession
+import com.hyperswitchsdkreactnative.views.PaymentElementContainer
 import io.hyperswitch.model.CustomEndpointConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.model.HyperswitchEnvironment
 import io.hyperswitch.model.OverrideEndpoints
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.gms.wallet.IsReadyToPayRequest
-import com.google.android.gms.wallet.Wallet
-import com.google.android.gms.wallet.WalletConstants
-import io.hyperswitch.logs.HyperLogManager
-import io.hyperswitch.paymentsession.GetPaymentSessionCallBackManager
-import io.hyperswitch.paymentsession.GetWalletSessionCallBackManager
-import io.hyperswitch.paymentsession.WalletSessionHandler
-import io.hyperswitch.paymentsession.LaunchOptions
+import io.hyperswitch.paymentsession.GooglePayReadiness
 import io.hyperswitch.paymentsession.PMError
+import io.hyperswitch.paymentsession.PaymentMethod
 import io.hyperswitch.paymentsession.PaymentMethodType
 import io.hyperswitch.paymentsession.PaymentSessionHandler
-import io.hyperswitch.paymentsession.PaymentSessionReactLauncher
-import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
-import io.hyperswitch.utils.ConversionUtils
-import io.hyperswitch.utils.StandardResult
-import io.hyperswitch.view.PaymentWidgetView
+import io.hyperswitch.paymentsession.PaymentSessionHandlerImpl
+import io.hyperswitch.paymentsession.SavedPaymentMethodsConfiguration
+import io.hyperswitch.react.codegen.NativeHyperswitchModuleSpec
+import io.hyperswitch.sdk.Elements
 import org.json.JSONArray
 import org.json.JSONObject
-import java.lang.ref.WeakReference
 import java.util.UUID
-import kotlin.String
-import kotlin.collections.orEmpty
 
-
+/** The merchant-facing native module; `@ReactModule` lets the widget's view find it. */
+@ReactModule(name = ReactNativeHyperswitchModule.NAME)
 class ReactNativeHyperswitchModule(reactContext: ReactApplicationContext) :
-  NativeHyperswitchModuleSpec(reactContext) {
+    NativeHyperswitchModuleSpec(reactContext) {
 
-  init {
-    NativeLog.attach(reactContext)
-  }
+    override fun getName(): String = NAME
 
-  private var paymentSessionReactLauncher: PaymentSessionReactLauncher? = null
-  private var handler: PaymentSessionHandler? = null
-  private var walletHandler: WalletSessionHandler? = null
-  private var walletSdkAuthorization: String? = null
-  /*
-   * The Activity seen by the last SDK call and a copy of its configuration, kept so the log can
-   * say why and how it changed when a later call finds a different one.
-   */
-  private var lastActivity: WeakReference<Activity>? = null
-  private var lastConfiguration: Configuration? = null
-  /* Set only once initialise has completed. */
-  private var initialised = false
-
-  private val uiManagerType = if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
-    UIManagerType.FABRIC
-  } else {
-    UIManagerType.DEFAULT
-  }
-
-  override fun getName(): String {
-    return NAME
-  }
-
-  /**
-   * Accepts the same spellings as the iOS module ("PROD"/"PRODUCTION", "SANDBOX", "INTEG",
-   * case-insensitive).
-   */
-  // By design, absent or unrecognized environment values use PROD as the default; merchants must explicitly select a test environment.
-  private fun parseEnvironment(value: String?): HyperswitchEnvironment? =
-    when (value?.trim()?.uppercase()) {
-      "PROD", "PRODUCTION" -> HyperswitchEnvironment.PROD
-      "SANDBOX" -> HyperswitchEnvironment.SANDBOX
-      "INTEG" -> HyperswitchEnvironment.INTEG
-      else -> HyperswitchEnvironment.PROD
+    /** The React instance this module serves is going away: its sessions go with it. */
+    override fun invalidate() {
+        UiThreadUtil.runOnUiThread {
+            closeSessions()
+            configuration = null
+        }
+        super.invalidate()
     }
 
-  override fun initialise(
-    publishableKey: String?,
-    platformPublishableKey: String?,
-    profileId: String?,
-    environment: String?,
-    customEndpoints: ReadableMap?,
-    promise: Promise?
-  ) {
-    initialised = false
-    val activity = reactApplicationContext.currentActivity
-    if (publishableKey.isNullOrBlank()) {
-      promise?.reject("INITIALIZATION_ERROR", "publishableKey is required")
-      return
+    // ── sessions ──────────────────────────────────────────────────────────────
+
+    /** The SDK configuration `initialise` set; null before that. Main thread. */
+    internal var configuration: HyperswitchConfiguration? = null
+        private set
+
+    /** The sessions JS has named; holding them here keeps them alive. */
+    private val sessions = ArrayList<WrapperSession>()
+
+    /** The session [sdkAuthorization] names, if JS has named it before. */
+    private fun named(sdkAuthorization: String): WrapperSession? =
+        sessions.firstOrNull { it.answersTo(sdkAuthorization) }
+
+    private fun name(sdkAuthorization: String): WrapperSession =
+        named(sdkAuthorization) ?: WrapperSession(sdkAuthorization).also { sessions.add(it) }
+
+    /** The SDK session [sdkAuthorization] names on [activity], started if needed. */
+    private fun started(activity: Activity, sdkAuthorization: String): Elements =
+        name(sdkAuthorization).startedOn(activity, configuration)
+
+    /** [named] moved to [sdkAuthorization]; a session already named by it gives way. */
+    private fun move(named: WrapperSession, sdkAuthorization: String) {
+        if (sdkAuthorization.isEmpty()) return
+        val displaced = sessions.filter { it !== named && it.answersTo(sdkAuthorization) }
+        sessions.removeAll { other -> displaced.any { it === other } }
+        displaced.forEach { it.close() }
+        named.moveTo(sdkAuthorization)
     }
-    if (activity == null) {
-      promise?.reject("INITIALIZATION_ERROR", "Current activity is null")
-      return
+
+    private fun closeSessions() {
+        val closing = sessions.toList()
+        sessions.clear()
+        closing.forEach { it.close() }
+        savedMethods = null
+        walletElements = null
     }
 
-    try {
-      val launcher = paymentSessionReactLauncher
-        ?: PaymentSessionReactLauncher { reactApplicationContext.currentActivity }
-          .also { paymentSessionReactLauncher = it }
-      launcher.initializeReactNativeInstance()
-      val overrideEndpoints: OverrideEndpoints? = customEndpoints?.getMap("overrideEndpoints")?.let {
-        val overrideEndpointsMap = customEndpoints.getMap("overrideEndpoints")
-        OverrideEndpoints(
-          customBackendEndpoint = overrideEndpointsMap?.getString("customBackendEndpoint"),
-          customLoggingEndpoint = overrideEndpointsMap?.getString("customLoggingEndpoint"),
-          customAssetEndpoint = overrideEndpointsMap?.getString("customAssetEndpoint"),
-          customSDKConfigEndpoint = overrideEndpointsMap?.getString("customSDKConfigEndpoint"),
-          customConfirmEndpoint = overrideEndpointsMap?.getString("customConfirmEndpoint"),
-          customAirborneEndpoint = overrideEndpointsMap?.getString("customAirborneEndpoint"),
-        )
-      }
-      val customConfig = CustomEndpointConfiguration(
-        overrideEndpoints = overrideEndpoints,
-        commonEndpoint = customEndpoints?.getString("commonEndpoint")
+    /** The running SDK session whose tag is [sessionTag], for the payment widget's view. */
+    internal fun sessionWithTag(sessionTag: Int): Elements? =
+        sessions.firstNotNullOfOrNull { session ->
+            session.running()?.takeIf { it.getPaymentSession().sessionTag == sessionTag }
+        }
 
-      )
-
-      hyperswitchConfig = HyperswitchConfiguration(
-        publishableKey = publishableKey,
-        profileId = profileId,
-        environment = parseEnvironment(environment),
-        customConfig = customConfig
-      )
-      // Without this, logs added through HyperLogManager are kept in memory and never sent.
-      val loggingEndpoint =
-        getLoggingEndpoint(publishableKey, overrideEndpoints, customConfig.commonEndpoint)
-      NativeLog.enabled = loggingEndpoint != null
-      loggingEndpoint?.let {
-        HyperLogManager.initialise(publishableKey, it)
-        HyperLogManager.setSdkVersion(BuildConfig.VERSION_NAME)
-        HyperLogManager.setAppId(reactApplicationContext.packageName)
-      }
-      lastActivity = WeakReference(activity)
-      lastConfiguration = Configuration(activity.resources.configuration)
-      NativeLog.debug(
-        "sdk_initialised",
-        mapOf(
-          "environment" to NativeLog.environmentName(hyperswitchConfig?.environment?.name),
-          "activity" to activity.javaClass.simpleName
-        )
-      )
-      initialised = true
-      val handle = UUID.randomUUID().toString()
-      promise?.resolve(handle)
-    } catch (e: Exception) {
-      /* initializeReactNativeInstance throws on a broken RN setup; without this the
-         initialise promise stayed pending and loadHyper never settled. */
-      promise?.reject("INITIALIZATION_ERROR", "Failed to initialise the SDK: ${e.message}")
+    /** The tag of the session [sdkAuthorization] names: `{status: "succeeded", sessionTag}`. */
+    override fun getSessionTag(sdkAuthorization: String?, promise: Promise) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            if (configuration == null) return@runOnUiThread once.resolve(ResultJson.notInitialised)
+            if (sdkAuthorization.isNullOrEmpty()) return@runOnUiThread once.resolve(ResultJson.missingAuthorization)
+            val activity = liveActivity() ?: return@runOnUiThread once.resolve(ResultJson.noActivity)
+            try {
+                val tag = started(activity, sdkAuthorization).getPaymentSession().sessionTag
+                    ?: return@runOnUiThread once.resolve(
+                        ResultJson.failure("SESSION_CLOSED", "The payment session was closed")
+                    )
+                once.resolve(JSONObject().put("status", "succeeded").put("sessionTag", tag).toString())
+            } catch (e: Exception) {
+                once.resolve(ResultJson.failure("UNKNOWN_ERROR", e.message ?: "Unexpected error"))
+            }
+        }
     }
-  }
 
-  /**
-   * The live Activity to present on or start a headless flow from. When there is none, or the SDK
-   * was never initialised, resolves [promise] with a failure and returns null, so a call never
-   * hangs waiting on a sheet that cannot be shown.
-   */
-  private fun requireReady(trigger: String, promise: Promise?): Activity? {
-    if (!requireInitialised(trigger, promise)) return null
-    val activity = reactApplicationContext.currentActivity
-    if (
-      activity == null ||
-      activity.isFinishing ||
-      activity.isDestroyed ||
-      activity.isChangingConfigurations
+    /** An Activity on its way out would take the session's UI with it. */
+    private fun liveActivity(): Activity? = reactApplicationContext.currentActivity
+        ?.takeUnless { it.isFinishing || it.isDestroyed || it.isChangingConfigurations }
+
+    // ── initialise ────────────────────────────────────────────────────────────
+
+    override fun initialise(
+        publishableKey: String?,
+        platformPublishableKey: String?,
+        profileId: String?,
+        environment: String?,
+        customEndpoints: ReadableMap?,
+        promise: Promise,
     ) {
-      NativeLog.error("activity_unavailable", mapOf("trigger" to trigger))
-      promise?.resolve(failed("ACTIVITY_UNAVAILABLE", "No active Activity"))
-      return null
-    }
-    noteActivityChange(trigger, activity)
-    return activity
-  }
-
-  private fun requireInitialised(trigger: String, promise: Promise?): Boolean {
-    if (initialised && paymentSessionReactLauncher != null) return true
-    NativeLog.error("sdk_not_initialised", mapOf("trigger" to trigger))
-    promise?.resolve(failed("NOT_INITIALISED", "SDK is not initialised"))
-    return false
-  }
-
-  private fun failed(code: String, message: String): String =
-    StandardResult.Failed(code = code, message = message, error = Throwable(message)).toJSONString()
-
-  private fun launchOptionsFor(activity: Activity) =
-    LaunchOptions(activity, BuildConfig.VERSION_NAME, hyperswitchConfig)
-
-  /** Logs when the host Activity differs from the one the previous SDK call saw. */
-  private fun noteActivityChange(trigger: String, current: Activity) {
-    val previous = lastActivity?.get()
-    if (previous === current) return
-    NativeLog.warning(
-      "activity_changed",
-      mapOf(
-        "trigger" to trigger,
-        "reason" to replacementReason(previous),
-        "configChanged" to configurationChanges(lastConfiguration, current.resources.configuration),
-        "activity" to current.javaClass.simpleName
-      )
-    )
-    lastActivity = WeakReference(current)
-    lastConfiguration = Configuration(current.resources.configuration)
-  }
-
-  /** Why the previously bound Activity is no longer the current one. */
-  private fun replacementReason(previous: Activity?): String = when {
-    previous == null -> "unknown, previous Activity already collected"
-    previous.isChangingConfigurations -> "configuration change or recreate()"
-    previous.isFinishing -> "previous Activity finished"
-    previous.isDestroyed -> "previous Activity destroyed by the system"
-    else -> "another Activity is in front"
-  }
-
-  /** Names of the configuration fields that differ, e.g. "fontScale,locale"; "none" for recreate(). */
-  private fun configurationChanges(previous: Configuration?, current: Configuration): String {
-    previous ?: return "unknown"
-    val diff = previous.diff(current)
-    return CONFIG_NAMES.filter { (bit, _) -> diff and bit != 0 }.joinToString(",") { it.second }
-      .ifEmpty { if (diff == 0) "none" else "0x" + Integer.toHexString(diff) }
-  }
-
-  /**
-   * Mirrors the JS logger (GlobalHooks.getLoggingUrl): endpoints come from overrideEndpoints when
-   * given, otherwise from commonEndpoint. A custom backend without a logging endpoint, or an empty
-   * logging endpoint, turns logging off (null). With neither, the default host is used, picked
-   * like GlobalVars.checkEnv: sandbox for pk_snd_ keys, production otherwise.
-   */
-  private fun getLoggingEndpoint(
-    publishableKey: String,
-    overrideEndpoints: OverrideEndpoints?,
-    commonEndpoint: String?
-  ): String? {
-    val backend: String?
-    val logs: String?
-    if (overrideEndpoints != null) {
-      backend = overrideEndpoints.customBackendEndpoint
-      logs = overrideEndpoints.customLoggingEndpoint
-    } else {
-      backend = commonEndpoint?.let { "$it$BACKEND_PATH" }
-      logs = commonEndpoint?.let { "$it$LOGS_PATH" }
-    }
-    return when {
-      logs != null -> logs.ifEmpty { null }
-      backend != null -> null
-      else -> (if (publishableKey.startsWith("pk_snd_")) SANDBOX_HOST else PROD_HOST) + LOGS_PATH
-    }
-  }
-
-  override fun presentPaymentSheet(
-    params: ReadableMap?,
-    promise: Promise?
-  ) {
-    try {
-      NativeLog.setSdkAuthorization(params?.getMap("paymentSessionConfig")?.getString("sdkAuthorization"))
-      val activity = requireReady("presentPaymentSheet", promise) ?: return
-      NativeLog.debug("present_payment_sheet_called", mapOf("activity" to activity.javaClass.simpleName))
-      val props = mutableMapOf<String, Any?>().apply {
-        putAll(params?.toHashMap().orEmpty())
-        put("type", "payment")
-      }
-      val bundle = launchOptionsFor(activity).getBundleWithHyperParams(props)
-      if (PaymentSheetCallbackManager.getCallback() != null) {
-        if (paymentSessionReactLauncher?.isSheetVisible(activity) == true) {
-          promise?.resolve(
-            JSONObject().apply {
-              put("status", "cancelled")
-              put("code", "sheet_already_presented")
-              put("message", "A payment sheet is already presented.")
-            }.toString()
-          )
-          return
+        if (publishableKey.isNullOrBlank()) {
+            promise.reject("INITIALIZATION_ERROR", "publishableKey is required")
+            return
         }
-        /* The previous call's sheet is gone without reporting back; settle it before replacing. */
-        PaymentSheetCallbackManager.executeCallback(
-          failed("SHEET_REPLACED", "Replaced by a newer presentPaymentSheet call")
+        val configuration = HyperswitchConfiguration(
+            publishableKey = publishableKey,
+            profileId = profileId?.takeIf { it.isNotEmpty() },
+            customConfig = customEndpoints?.let(::parseCustomEndpoints),
+            environment = parseEnvironment(environment),
         )
-      }
-      val isFragment = paymentSessionReactLauncher?.presentSheet(bundle, activity) { method, type, index, text ->
-        emitOnPaymentSheetMessageAction(MessageActionEvent.data(method, type, index, text))
-      }
-      val resultCallback: (String) -> Unit = { it ->
-        promise?.resolve(it)
-      }
-      PaymentSheetCallbackManager.setCallback(resultCallback, isFragment == true)
-    } catch (e: Exception) {
-      promise?.resolve(failed("PRESENT_FAILED", "failed to open: ${e.message}"))
-    }
-  }
-
-  override fun getCustomerSavedPaymentMethods(
-    params: ReadableMap?,
-    promise: Promise
-  ) {
-    NativeLog.setSdkAuthorization(params?.getMap("paymentSessionConfig")?.getString("sdkAuthorization"))
-    val activity = requireReady("getCustomerSavedPaymentMethods", promise) ?: return
-    val props = mutableMapOf<String, Any?>().apply {
-      putAll(params?.toHashMap().orEmpty())
-      put("type", "payment")
-    }
-
-    // sdkParams carries appId, which the headless confirm needs to send a return_url.
-    val bundle = launchOptionsFor(activity).getBundleWithHyperParams(props)
-    run {
-      val savedPaymentMethodCallback: (PaymentSessionHandler) -> Unit = {
-        handler = it
-        promise.resolve(
-          JSONObject().apply {
-            put("code", "success")
-            put("message", "Saved payment methods is initialized")
-          }.toString()
-        )
-      }
-      GetPaymentSessionCallBackManager.setCallback(
-        params?.getMap("paymentSessionConfig")?.getString("sdkAuthorization"),
-        savedPaymentMethodCallback
-      )
-      if (paymentSessionReactLauncher?.recreateReactContext(bundle) != true) {
-        promise.resolve(failed("ACTIVITY_UNAVAILABLE", "No active Activity"))
-      }
-    }
-
-  }
-
-  override fun getCustomerLastUsedPaymentMethodData(promise: Promise) {
-    val handler = handler
-    if (handler == null) {
-      /* A null handler previously fell through ?.let without settling the promise. */
-      promise.resolve(failed("NO_HANDLER", "Saved payment methods are not initialized"))
-      return
-    }
-    handler.getCustomerLastUsedPaymentMethodData().fold(
-      onSuccess = { data ->
-        promise.resolve(ConversionUtils.convertMapToJson(data.toMap()).toString())
-      },
-      onFailure = { error ->
-        val pmError = error as? PMError
-        promise.resolve(
-          StandardResult.Failed(
-            code = pmError?.code ?: "UNKNOWN",
-            message = pmError?.message ?: error.message ?: "Unknown error",
-            error = Throwable(pmError?.message ?: error.message ?: "Unknown error")
-          ).toJSONString()
-        )
-      }
-    )
-  }
-
-  override fun getCustomerDefaultSavedPaymentMethodData(promise: Promise) {
-    val handler = handler
-    if (handler == null) {
-      /* A null handler previously fell through ?.let without settling the promise. */
-      promise.resolve(failed("NO_HANDLER", "Saved payment methods are not initialized"))
-      return
-    }
-    handler.getCustomerDefaultSavedPaymentMethodData().fold(
-      onSuccess = { data ->
-        promise.resolve(ConversionUtils.convertMapToJson(data.toMap()).toString())
-      },
-      onFailure = { error ->
-        val pmError = error as? PMError
-        promise.resolve(
-          StandardResult.Failed(
-            code = pmError?.code ?: "UNKNOWN",
-            message = pmError?.message ?: error.message ?: "Unknown error",
-            error = Throwable(pmError?.message ?: error.message ?: "Unknown error")
-          ).toJSONString()
-        )
-      }
-    )
-  }
-
-  override fun getCustomerSavedPaymentMethodData(promise: Promise) {
-    val handler = handler
-    if (handler == null) {
-      /* A null handler previously fell through ?.let without settling the promise. */
-      promise.resolve(failed("NO_HANDLER", "Saved payment methods are not initialized"))
-      return
-    }
-    handler.getCustomerSavedPaymentMethodData().fold(
-      onSuccess = { data ->
-        val jsonArray = JSONArray()
-        data.forEach { item ->
-          jsonArray.put(
-            ConversionUtils.convertMapToJson(item.toMap())
-          )
+        UiThreadUtil.runOnUiThread {
+            // Replaces the SDK configuration: every session of the previous one is closed.
+            closeSessions()
+            this.configuration = configuration
+            promise.resolve(UUID.randomUUID().toString())
         }
-        promise.resolve(jsonArray.toString())
-      },
-      onFailure = { error ->
-        val pmError = error as? PMError
-        promise.resolve(
-          StandardResult.Failed(
-            code = pmError?.code ?: "UNKNOWN",
-            message = pmError?.message ?: error.message ?: "Unknown error",
-            error = Throwable(pmError?.message ?: error.message ?: "Unknown error")
-          ).toJSONString()
-        )
-      }
-    )
-  }
-
-  override fun confirmWithCustomerLastUsedPaymentMethod(reactTag: Double, promise: Promise?) {
-    if (handler == null) {
-      promise?.resolve(
-        StandardResult.Failed(error = Throwable("Payment session handler not initialized."))
-          .toJSONString()
-      )
-      return
     }
-    paymentSessionReactLauncher?.resumeHostForCurrentActivity()
 
-    val reactTag = reactTag.toInt()
+    // ── payment sheet ─────────────────────────────────────────────────────────
 
-    if (reactTag > 0) {
-      val defaultData = handler?.getCustomerLastUsedPaymentMethodData()
-      defaultData?.fold(
-        onSuccess = { pm ->
-          if (pm.requiresCvv && pm.paymentMethod == PaymentMethodType.CARD) {
-            confirmViaWidgetView(reactTag, pm.paymentToken, pm.paymentMethodId, promise)
-          } else {
-            handler?.confirmWithCustomerLastUsedPaymentMethod(null) { result ->
-              promise?.resolve(result.toJSONString())
+    override fun presentPaymentSheet(params: ReadableMap?, promise: Promise) {
+        val once = Once(promise)
+        withSession(params, once) { elements ->
+            val session = elements.getPaymentSession()
+            // The session's authorization wins over the one JS sent: an intent update moves it.
+            val props = HashMap<String, Any?>(params?.toHashMap() ?: emptyMap())
+            props["type"] = "payment"
+            props["paymentSessionConfig"] = hashMapOf<String, Any?>("sdkAuthorization" to session.getSdkAuthorization())
+            if (props["configuration"] !is Map<*, *>) props["configuration"] = HashMap<String, Any?>()
+            session.presentPaymentSheetRaw(props, null) { json -> once.resolve(json) }
+        }
+    }
+
+    // ── saved payment methods ─────────────────────────────────────────────────
+
+    override fun getCustomerSavedPaymentMethods(params: ReadableMap?, promise: Promise) {
+        val once = Once(promise)
+        withSession(params, once) { elements ->
+            val hidden = hiddenPaymentMethods(params?.optMap("configuration"))
+            elements.getCustomerSavedPaymentMethods(SavedPaymentMethodsConfiguration(hidden)) { handler ->
+                UiThreadUtil.runOnUiThread {
+                    // The SDK's own handler type, whose pass-through confirms answer raw.
+                    savedMethods = handler as? PaymentSessionHandlerImpl
+                    once.resolve(ResultJson.initialized("Saved payment methods is initialized"))
+                }
             }
-          }
-        },
-        onFailure = { error ->
-          val pmError = error as? PMError
-          promise?.resolve(
-            StandardResult.Failed(
-              code = pmError?.code ?: "UNKNOWN",
-              message = pmError?.message ?: error.message ?: "Unknown error",
-              error = Throwable(pmError?.message ?: error.message ?: "Unknown error")
-            ).toJSONString()
-          )
         }
-      )
-    } else {
-      handler?.confirmWithCustomerLastUsedPaymentMethod(null) { result ->
-        promise?.resolve(result.toJSONString())
-      }
     }
-  }
 
-  override fun confirmWithCustomerDefaultPaymentMethod(reactTag: Double, promise: Promise?) {
-    if (handler == null) {
-      promise?.resolve(
-        StandardResult.Failed(error = Throwable("Payment session handler not initialized."))
-          .toJSONString()
-      )
-      return
+    override fun getCustomerLastUsedPaymentMethodData(promise: Promise) =
+        resolvePaymentMethod(promise) { it.getCustomerLastUsedPaymentMethodData() }
+
+    override fun getCustomerDefaultSavedPaymentMethodData(promise: Promise) =
+        resolvePaymentMethod(promise) { it.getCustomerDefaultSavedPaymentMethodData() }
+
+    override fun getCustomerSavedPaymentMethodData(promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            val handler = savedMethods ?: return@runOnUiThread promise.resolve(noSavedMethodsHandler)
+            handler.getCustomerSavedPaymentMethodData().fold(
+                onSuccess = { list -> promise.resolve(JSONArray(list.map { JSONObject(it.toMap()) }).toString()) },
+                onFailure = { promise.resolve(pmFailure(it)) },
+            )
+        }
     }
-    paymentSessionReactLauncher?.resumeHostForCurrentActivity()
 
-    val reactTag = reactTag.toInt()
+    override fun confirmWithCustomerLastUsedPaymentMethod(reactTag: Double, promise: Promise) =
+        confirmSaved(reactTag.toInt(), promise, lastUsed = true)
 
-    if (reactTag > 0) {
-      val defaultData = handler?.getCustomerDefaultSavedPaymentMethodData()
-      defaultData?.fold(
-        onSuccess = { pm ->
-          if (pm.requiresCvv && pm.paymentMethod == PaymentMethodType.CARD) {
-            confirmViaWidgetView(reactTag, pm.paymentToken, pm.paymentMethodId, promise)
-          } else {
-            handler?.confirmWithCustomerDefaultPaymentMethod(null) { result ->
-              promise?.resolve(result.toJSONString())
+    override fun confirmWithCustomerDefaultPaymentMethod(reactTag: Double, promise: Promise) =
+        confirmSaved(reactTag.toInt(), promise, lastUsed = false)
+
+    override fun confirmWithCustomerPaymentToken(reactTag: Double, token: String?, promise: Promise) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            val handler = savedMethods ?: return@runOnUiThread once.resolve(noSavedMethodsHandler)
+            if (token.isNullOrEmpty()) {
+                return@runOnUiThread once.resolve(ResultJson.failure("INVALID_PARAMS", "Token cannot be null"))
             }
-          }
-        },
-        onFailure = { error ->
-          val pmError = error as? PMError
-          promise?.resolve(
-            StandardResult.Failed(
-              code = pmError?.code ?: "UNKNOWN",
-              message = pmError?.message ?: error.message ?: "Unknown error",
-              error = Throwable(pmError?.message ?: error.message ?: "Unknown error")
-            ).toJSONString()
-          )
+            handler.confirmWithCustomerPaymentTokenRaw(token, null) { once.resolve(it) }
         }
-      )
-    } else {
-      handler?.confirmWithCustomerDefaultPaymentMethod(null) { result ->
-        promise?.resolve(result.toJSONString())
-      }
     }
-  }
 
-  override fun confirmWithCustomerPaymentToken(
-    reactTag: Double,
-    token: String?,
-    promise: Promise?
-  ) {
-    if (handler == null) {
-      promise?.resolve(
-        StandardResult.Failed(
-          code = "error",
-          message = "UNKNOWN",
-          error = Throwable("Payment session handler not initialized.")
-        ).toJSONString()
-      )
-      return
-    }
-    if (token == null) {
-      promise?.resolve(
-        StandardResult.Failed(
-          code = "error",
-          message = "UNKNOWN",
-          error = Throwable("Token cannot be null")
-        ).toJSONString()
-      )
-      return
-    } else {
-      paymentSessionReactLauncher?.resumeHostForCurrentActivity()
-      handler?.confirmWithCustomerPaymentToken(token, null) { result ->
-        promise?.resolve(result.toJSONString())
-      }
-    }
-  }
+    // ── platform pay ──────────────────────────────────────────────────────────
 
-  override fun isGooglePaySupported(promise: Promise) {
-    try {
-      val available = GoogleApiAvailability.getInstance()
-        .isGooglePlayServicesAvailable(reactApplicationContext)
-      if (available != ConnectionResult.SUCCESS) {
+    /** The SDK's own device check (`PaymentSession.canMakePayment`), which needs no session. */
+    override fun isGooglePaySupported(promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            GooglePayReadiness.check(reactApplicationContext, configuration?.publishableKey) {
+                promise.resolve(it)
+            }
+        }
+    }
+
+    override fun isApplePaySupported(promise: Promise) {
         promise.resolve(false)
-        return
-      }
-
-      val environment = when (hyperswitchConfig?.environment?.name) {
-        "PROD" -> WalletConstants.ENVIRONMENT_PRODUCTION
-        else -> WalletConstants.ENVIRONMENT_TEST
-      }
-
-      val paymentsClient = Wallet.getPaymentsClient(
-        reactApplicationContext,
-        Wallet.WalletOptions.Builder().setEnvironment(environment).build()
-      )
-
-      val request = IsReadyToPayRequest.fromJson(IS_READY_TO_PAY_REQUEST)
-
-      paymentsClient.isReadyToPay(request).addOnCompleteListener { task ->
-        promise.resolve(runCatching { task.getResult(ApiException::class.java) }.getOrDefault(false))
-      }
-    } catch (e: Exception) {
-      promise.resolve(false)
-    }
-  }
-
-  override fun isApplePaySupported(promise: Promise) {
-    promise.resolve(false)
-  }
-
-  override fun getWalletSession(params: ReadableMap?, promise: Promise) {
-    val sdkAuthorization =
-      params?.getMap("paymentSessionConfig")?.getString("sdkAuthorization")
-    NativeLog.setSdkAuthorization(sdkAuthorization)
-
-    if (sdkAuthorization.isNullOrEmpty()) {
-      promise.resolve(
-        StandardResult.Failed(
-          code = "INVALID_ARGUMENT",
-          message = "paymentSessionConfig.sdkAuthorization is required",
-          error = Throwable("paymentSessionConfig.sdkAuthorization is required")
-        ).toJSONString()
-      )
-      return
     }
 
-    if (!requireInitialised("getWalletSession", promise)) return
+    // ── wallet buttons ────────────────────────────────────────────────────────
 
-    /*
-     * Reuse only while the intent is unchanged. A new sdkAuthorization means
-     * updateIntent replaced the intent, so the handler is rebuilt against it.
-     */
-    if (walletHandler != null && walletSdkAuthorization == sdkAuthorization) {
-      promise.resolve(
-        JSONObject().apply {
-          put("code", "success")
-          put("message", "Wallet session already initialized")
-        }.toString()
-      )
-      return
-    }
-
-    val activity = requireReady("getWalletSession", promise) ?: return
-    walletHandler = null
-    walletSdkAuthorization = sdkAuthorization
-
-    val props = mutableMapOf<String, Any?>().apply {
-      putAll(params?.toHashMap().orEmpty())
-      put("type", "walletWidget")
-    }
-
-    // sdkParams carries appId, which the headless confirm needs to send a return_url.
-    val bundle = launchOptionsFor(activity).getBundleWithHyperParams(props)
-
-    var resolved = false
-    val walletSessionCallback: (WalletSessionHandler) -> Unit = {
-      walletHandler = it
-      if (!resolved) {
-        resolved = true
-        promise.resolve(
-          JSONObject().apply {
-            put("code", "success")
-            put("message", "Wallet session is initialized")
-          }.toString()
-        )
-      }
-    }
-
-    GetWalletSessionCallBackManager.setCallback(sdkAuthorization, walletSessionCallback)
-    if (paymentSessionReactLauncher?.recreateReactContext(bundle) != true) {
-      resolved = true
-      promise.resolve(failed("ACTIVITY_UNAVAILABLE", "No active Activity"))
-    }
-  }
-
-  override fun isWalletEligible(wallet: String, promise: Promise) {
-    val current = walletHandler
-    if (current == null) {
-      promise.resolve(false)
-      return
-    }
-    promise.resolve(current.isWalletEligible(wallet))
-  }
-
-  override fun launchWallet(wallet: String, promise: Promise) {
-    val current = walletHandler
-    if (current == null) {
-      promise.resolve(
-        StandardResult.Failed(
-          code = "NO_HANDLER",
-          message = "Wallet session handler not initialized.",
-          error = Throwable("Wallet session handler not initialized.")
-        ).toJSONString()
-      )
-      return
-    }
-    requireReady("launchWallet", promise) ?: return
-    val launcher = paymentSessionReactLauncher ?: return
-    launcher.runWithHostResumed {
-      current.launchWallet(wallet) { result ->
-        promise.resolve(result.toJSONString())
-      }
-    }
-  }
-
-//  override fun updateIntent(sdkAuthorization: String?, promise: Promise?) {
-//
-//  }
-
-
-  private fun confirmViaWidgetView(
-    reactTag: Int,
-    paymentToken: String,
-    paymentMethodId: String,
-    promise: Promise?
-  ) {
-    UiThreadUtil.runOnUiThread {
-      val uiManagerModule =
-        UIManagerHelper.getUIManager(
-          reactApplicationContext,
-          uiManagerType
-        )
-      try {
-        val view = uiManagerModule?.resolveView(reactTag)
-        if (view is PaymentWidgetView) {
-          view.confirmCvcPayment(paymentToken, paymentMethodId) { result: String ->
-            UiThreadUtil.runOnUiThread {
-              try {
-                promise?.resolve(result)
-              } catch (e: Exception) {
-                promise?.resolve(
-                  StandardResult.Failed(
-                    code = "UNKNOWN_ERROR",
-                    error = Throwable("${e.message}")
-                  ).toJSONString()
-                )
-              }
-            }
-          }
-        } else {
-          promise?.resolve(
-            StandardResult.Failed(
-              code = "INVALID_VIEW",
-              error = Throwable("View at reactTag $reactTag is not a CvcWidget")
-            ).toJSONString()
-          )
+    override fun getWalletSession(params: ReadableMap?, promise: Promise) {
+        val once = Once(promise)
+        withSession(params, once) { elements ->
+            walletElements = elements
+            // Resolves once the session knows whether Google Pay can pay for it.
+            elements.isGooglePaySupported { once.resolve(ResultJson.initialized("Wallet session is initialized")) }
         }
-      } catch (e: Exception) {
-        promise?.resolve(
-          StandardResult.Failed(
-            code = "NO_WIDGET",
-            error = Throwable("CvcWidget not found at reactTag $reactTag: ${e.message}")
-          ).toJSONString()
-        )
-      }
     }
-  }
 
-  companion object {
-    const val NAME = "NativeHyperswitchModule"
-    private const val IS_READY_TO_PAY_REQUEST =
-      """{"apiVersion":2,"apiVersionMinor":0,"allowedPaymentMethods":[{"type":"CARD","parameters":{"allowedAuthMethods":["PAN_ONLY","CRYPTOGRAM_3DS"],"allowedCardNetworks":["AMEX","DISCOVER","JCB","MASTERCARD","VISA"]}}]}"""
-    private var hyperswitchConfig: HyperswitchConfiguration? = null
-    private const val PROD_HOST = "https://live.hyperswitch.io"
-    private const val SANDBOX_HOST = "https://app.hyperswitch.io"
-    private const val BACKEND_PATH = "/api"
-    private val CONFIG_NAMES = listOf(
-      ActivityInfo.CONFIG_FONT_SCALE to "fontScale",
-      ActivityInfo.CONFIG_LOCALE to "locale",
-      ActivityInfo.CONFIG_LAYOUT_DIRECTION to "layoutDirection",
-      ActivityInfo.CONFIG_UI_MODE to "uiMode",
-      ActivityInfo.CONFIG_DENSITY to "density",
-      ActivityInfo.CONFIG_ORIENTATION to "orientation",
-      ActivityInfo.CONFIG_SCREEN_SIZE to "screenSize",
-      ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE to "smallestScreenSize",
-      ActivityInfo.CONFIG_SCREEN_LAYOUT to "screenLayout",
-      ActivityInfo.CONFIG_KEYBOARD to "keyboard",
-      ActivityInfo.CONFIG_KEYBOARD_HIDDEN to "keyboardHidden",
-      ActivityInfo.CONFIG_NAVIGATION to "navigation",
-      ActivityInfo.CONFIG_TOUCHSCREEN to "touchscreen",
-      ActivityInfo.CONFIG_MCC to "mcc",
-      ActivityInfo.CONFIG_MNC to "mnc",
-      ActivityInfo.CONFIG_COLOR_MODE to "colorMode",
+    /** Eligible when the device can pay with Google Pay and the payment takes it. */
+    override fun isWalletEligible(wallet: String?, promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            val elements = walletElements
+            if (wallet != "google_pay" || elements == null) return@runOnUiThread promise.resolve(false)
+            elements.canMakePayment { canPay ->
+                if (canPay) elements.isGooglePaySupported { promise.resolve(it) } else promise.resolve(false)
+            }
+        }
+    }
+
+    override fun launchWallet(wallet: String?, promise: Promise) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            val elements = walletElements
+                ?: return@runOnUiThread once.resolve(
+                    ResultJson.failure("NOT_INITIALISED", "Wallet session handler not initialized.")
+                )
+            if (wallet != "google_pay") {
+                return@runOnUiThread once.resolve(ResultJson.failure("WALLET_NOT_SUPPORTED", "$wallet is not supported on Android"))
+            }
+            elements.launchGooglePayRaw { once.resolve(it) }
+        }
+    }
+
+    // ── updateIntent ──────────────────────────────────────────────────────────
+
+    override fun updateIntentInit(sdkAuthorization: String?, promise: Promise) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            val named = name(sdkAuthorization ?: "")
+            if (named.update != null) {
+                return@runOnUiThread once.resolve(
+                    ResultJson.failure("ALREADY_IN_PROGRESS", "updateIntent already in progress")
+                )
+            }
+            val elements = named.running()
+            val pending = PendingIntentUpdate(once)
+            named.update = pending
+            if (elements == null) {
+                // Nothing on screen yet: the new authorization applies from the next native call.
+                pending.noSession = true
+                pending.initPromise = null
+                return@runOnUiThread once.resolve(ResultJson.success(code = "NO_SESSION"))
+            }
+            elements.getPaymentSession().updateIntent(
+                authorizationProvider = { onAuthorization ->
+                    UiThreadUtil.runOnUiThread {
+                        pending.onAuthorization = onAuthorization
+                        pending.initPromise?.resolve(ResultJson.success())
+                        pending.initPromise = null
+                    }
+                },
+                onResult = { result ->
+                    UiThreadUtil.runOnUiThread { finishUpdate(named, pending, result) }
+                },
+            )
+        }
+    }
+
+    override fun updateIntentComplete(sdkAuthorization: String?, newSdkAuthorization: String?, promise: Promise) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            val named = name(sdkAuthorization ?: "")
+            val next = newSdkAuthorization ?: ""
+            val pending = named.update
+            if (pending == null || pending.noSession) {
+                named.update = null
+                val live = named.running()
+                if (live != null && next.isNotEmpty()) {
+                    // A session started while the merchant resolved the intent: update it for real.
+                    live.getPaymentSession().updateIntent(
+                        authorizationProvider = { onAuthorization -> onAuthorization(next) },
+                        onResult = { result ->
+                            UiThreadUtil.runOnUiThread {
+                                result.onSuccess { move(named, it) }
+                                once.resolve(updateResultJson(result))
+                            }
+                        },
+                    )
+                    return@runOnUiThread
+                }
+                move(named, next)
+                return@runOnUiThread once.resolve(ResultJson.success())
+            }
+            pending.result?.let { result ->
+                named.update = null
+                return@runOnUiThread once.resolve(updateResultJson(result))
+            }
+            val onAuthorization = pending.onAuthorization
+                ?: return@runOnUiThread once.resolve(
+                    ResultJson.failure("NOT_READY", "updateIntentInit has not finished")
+                )
+            pending.completion = once
+            pending.onAuthorization = null
+            // An empty authorization cancels the update (the SDK's convention).
+            onAuthorization(next)
+        }
+    }
+
+    private fun finishUpdate(named: WrapperSession, pending: PendingIntentUpdate, result: Result<String>) {
+        result.onSuccess { move(named, it) }
+        pending.result = result
+        pending.initPromise?.let {
+            // The update never started, and JS does not complete it, so it ends here.
+            it.resolve(updateResultJson(result))
+            pending.initPromise = null
+            if (named.update === pending) named.update = null
+            return
+        }
+        pending.completion?.let {
+            it.resolve(updateResultJson(result))
+            if (named.update === pending) named.update = null
+        }
+    }
+
+    private fun updateResultJson(result: Result<String>): String = result.fold(
+        onSuccess = { ResultJson.success() },
+        onFailure = { ResultJson.failure(it.cause?.message ?: "UPDATE_INTENT_FAILED", it.message ?: "updateIntent failed") },
     )
-    private const val LOGS_PATH = "/api/logs/sdk"
-  }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    private var savedMethods: PaymentSessionHandlerImpl? = null
+
+    /** The session the last `getWalletSession` named; the wallet buttons check and pay with it. */
+    private var walletElements: Elements? = null
+
+    private val noSavedMethodsHandler: String
+        get() = ResultJson.failure("NOT_INITIALISED", "Payment session handler not initialized.")
+
+    /** Runs [block] on the main thread with the SDK session the params name. */
+    private fun withSession(params: ReadableMap?, once: Once, block: (Elements) -> Unit) {
+        UiThreadUtil.runOnUiThread {
+            if (configuration == null) return@runOnUiThread once.resolve(ResultJson.notInitialised)
+            val auth = sdkAuthorization(params) ?: return@runOnUiThread once.resolve(ResultJson.missingAuthorization)
+            val activity = liveActivity() ?: return@runOnUiThread once.resolve(ResultJson.noActivity)
+            try {
+                block(started(activity, auth))
+            } catch (e: Exception) {
+                once.resolve(ResultJson.failure("UNKNOWN_ERROR", e.message ?: "Unexpected error"))
+            }
+        }
+    }
+
+    private fun resolvePaymentMethod(promise: Promise, read: (PaymentSessionHandler) -> Result<PaymentMethod>) {
+        UiThreadUtil.runOnUiThread {
+            val handler = savedMethods ?: return@runOnUiThread promise.resolve(noSavedMethodsHandler)
+            read(handler).fold(
+                onSuccess = { promise.resolve(JSONObject(it.toMap()).toString()) },
+                onFailure = { promise.resolve(pmFailure(it)) },
+            )
+        }
+    }
+
+    /** [reactTag] names the CVC widget to take the CVC from: the tag its view reported to JS. */
+    private fun confirmSaved(reactTag: Int, promise: Promise, lastUsed: Boolean) {
+        val once = Once(promise)
+        UiThreadUtil.runOnUiThread {
+            val handler = savedMethods ?: return@runOnUiThread once.resolve(noSavedMethodsHandler)
+            val method = if (lastUsed) handler.getCustomerLastUsedPaymentMethodData()
+            else handler.getCustomerDefaultSavedPaymentMethodData()
+            val pm = method.getOrElse { return@runOnUiThread once.resolve(pmFailure(it)) }
+            val onResult: (String) -> Unit = { once.resolve(it) }
+            if (reactTag > 0 && pm.requiresCvv && pm.paymentMethod == PaymentMethodType.CARD) {
+                val cvcWidget = (resolveView(reactTag) as? PaymentElementContainer)?.cvcWidget
+                    ?: return@runOnUiThread once.resolve(
+                        ResultJson.failure("NO_WIDGET", "CvcWidget not found at reactTag $reactTag")
+                    )
+                if (lastUsed) handler.confirmWithCustomerLastUsedPaymentMethodRaw(cvcWidget, onResult)
+                else handler.confirmWithCustomerDefaultPaymentMethodRaw(cvcWidget, onResult)
+            } else {
+                if (lastUsed) handler.confirmWithCustomerLastUsedPaymentMethodRaw(cvc = null, resultHandler = onResult)
+                else handler.confirmWithCustomerDefaultPaymentMethodRaw(cvc = null, resultHandler = onResult)
+            }
+        }
+    }
+
+    private fun resolveView(reactTag: Int) = try {
+        UIManagerHelper.getUIManagerForReactTag(reactApplicationContext, reactTag)?.resolveView(reactTag)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun pmFailure(error: Throwable): String {
+        val pmError = error as? PMError
+        return ResultJson.failure(
+            pmError?.code ?: "UNKNOWN",
+            pmError?.message ?: error.message ?: "Unknown error",
+        )
+    }
+
+    companion object {
+        const val NAME = "NativeHyperswitchModule"
+
+        private fun ReadableMap.optMap(key: String): ReadableMap? =
+            if (hasKey(key) && getType(key) == ReadableType.Map) getMap(key) else null
+
+        private fun ReadableMap.optString(key: String): String? =
+            if (hasKey(key) && getType(key) == ReadableType.String) getString(key) else null
+
+        internal fun sdkAuthorization(params: ReadableMap?): String? =
+            params?.optMap("paymentSessionConfig")?.optString("sdkAuthorization")?.takeIf { it.isNotEmpty() }
+
+        private fun hiddenPaymentMethods(configuration: ReadableMap?): List<String> {
+            val array = configuration?.optMap("paymentMethodLayout")?.optMap("savedMethodCustomization")
+                ?.takeIf { it.hasKey("hiddenPaymentMethods") && it.getType("hiddenPaymentMethods") == ReadableType.Array }
+                ?.getArray("hiddenPaymentMethods")
+                ?: configuration?.takeIf { it.hasKey("hiddenPaymentMethods") && it.getType("hiddenPaymentMethods") == ReadableType.Array }
+                    ?.getArray("hiddenPaymentMethods")
+                ?: return emptyList()
+            return (0 until array.size()).mapNotNull { array.getString(it) }
+        }
+
+        // Absent or unknown environments mean PROD; a test environment must be chosen explicitly.
+        private fun parseEnvironment(environment: String?): HyperswitchEnvironment? =
+            when (environment?.trim()?.uppercase()) {
+                "PROD", "PRODUCTION" -> HyperswitchEnvironment.PROD
+                "SANDBOX" -> HyperswitchEnvironment.SANDBOX
+                "INTEG" -> HyperswitchEnvironment.INTEG
+                else -> HyperswitchEnvironment.PROD
+            }
+
+        private fun parseCustomEndpoints(map: ReadableMap): CustomEndpointConfiguration? {
+            val overrides = map.optMap("overrideEndpoints")?.let {
+                OverrideEndpoints(
+                    customBackendEndpoint = it.optString("customBackendEndpoint"),
+                    customLoggingEndpoint = it.optString("customLoggingEndpoint"),
+                    customAssetEndpoint = it.optString("customAssetEndpoint"),
+                    customSDKConfigEndpoint = it.optString("customSDKConfigEndpoint"),
+                    customConfirmEndpoint = it.optString("customConfirmEndpoint"),
+                    customAirborneEndpoint = it.optString("customAirborneEndpoint"),
+                )
+            }
+            val common = map.optString("commonEndpoint")?.takeIf { it.isNotEmpty() }
+            return if (overrides == null && common == null) null
+            else CustomEndpointConfiguration(overrideEndpoints = overrides, commonEndpoint = common)
+        }
+    }
 }

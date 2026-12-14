@@ -1,0 +1,3 @@
+// Empty modules: client-core's sources import these names; this pod compiles them as one.
+module HyperswitchShared {}
+module HyperswitchReactNative {}

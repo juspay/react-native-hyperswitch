@@ -1,19 +1,25 @@
 import NativeWidgetHelperModule from '../codegen/modules/NativeWidgetHelperModule';
-import { mapNativeResponseToPaymentResult } from '../native/NativeResponseMapper';
-import type { PaymentResult } from '../types/paymentresult';
 
-const widgetTags = new Map<string, number>();
+/** Mounted widgets by the id the merchant gave them, with the tag native resolves each one by. */
+const surfaceTags = new Map<string, number | undefined>();
 
-export function registerWidget(widgetId: string, nativeViewTag: number): void {
-  widgetTags.set(widgetId, nativeViewTag);
+export function registerWidget(
+  widgetId: string,
+  surfaceTag: number | undefined
+): void {
+  surfaceTags.set(widgetId, surfaceTag);
+}
+
+export function isWidgetMounted(widgetId: string): boolean {
+  return surfaceTags.has(widgetId);
 }
 
 export function getWidget(widgetId: string): number | undefined {
-  return widgetTags.get(widgetId);
+  return surfaceTags.get(widgetId);
 }
 
 export function unregisterWidget(widgetId: string): void {
-  widgetTags.delete(widgetId);
+  surfaceTags.delete(widgetId);
 }
 
 /**
@@ -23,8 +29,7 @@ export function unregisterWidget(widgetId: string): void {
  *             in the next major release.
  */
 export function confirmPayment(widgetId: string): Promise<string> {
-  const nativeTag = widgetTags.get(widgetId);
-  if (nativeTag === undefined) {
+  if (!surfaceTags.has(widgetId)) {
     return Promise.resolve(
       JSON.stringify({
         status: 'failed',
@@ -33,35 +38,18 @@ export function confirmPayment(widgetId: string): Promise<string> {
       })
     );
   }
+  const surfaceTag = surfaceTags.get(widgetId);
+  if (surfaceTag === undefined) {
+    // Mounted, but its native view has not created the widget yet.
+    return Promise.resolve(
+      JSON.stringify({
+        status: 'failed',
+        code: 'WIDGET_NOT_READY',
+        message: 'Widget not ready',
+      })
+    );
+  }
   return new Promise((resolve) => {
-    NativeWidgetHelperModule.confirmPayment(nativeTag, resolve);
+    NativeWidgetHelperModule.confirmPayment(surfaceTag, resolve);
   });
-}
-
-export function updateIntentInitForAllWidgets(): Promise<PaymentResult[]> {
-  const promises = [...widgetTags.values()].map(
-    (tag) =>
-      new Promise<PaymentResult>((resolve) => {
-        NativeWidgetHelperModule.updateIntentInitForWidget(tag, (raw: string) =>
-          resolve(mapNativeResponseToPaymentResult(raw))
-        );
-      })
-  );
-  return Promise.all(promises);
-}
-
-export function updateIntentCompleteForAllWidgets(
-  sdkAuthorization: string
-): Promise<PaymentResult[]> {
-  const promises = [...widgetTags.values()].map(
-    (tag) =>
-      new Promise<PaymentResult>((resolve) => {
-        NativeWidgetHelperModule.updateIntentCompleteForWidget(
-          tag,
-          sdkAuthorization,
-          (raw: string) => resolve(mapNativeResponseToPaymentResult(raw))
-        );
-      })
-  );
-  return Promise.all(promises);
 }

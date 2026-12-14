@@ -1,3 +1,8 @@
 [submodule "packages/@juspay-tech/react-native-hyperswitch-vault/shared-code"]
 	path = packages/@juspay-tech/react-native-hyperswitch-vault/shared-code
 	url = https://github.com/juspay/hyperswitch-sdk-utils.git
+[submodule "packages/@juspay-tech/hyperswitch-client-core"]
+	path = packages/@juspay-tech/hyperswitch-client-core
+	url = https://github.com/juspay/hyperswitch-client-core.git
+	branch = main
+	shallow = true

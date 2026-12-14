@@ -13,24 +13,25 @@ buildscript {
   }
 }
 
-apply plugin: "com.android.library"
-apply plugin: "kotlin-android"
-apply plugin: "kotlin-parcelize"
+def LOG_PREFIX = "[@juspay-tech/react-native-hyperswitch]"
 
-def getExtOrIntegerDefault(name) {
-  return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["HyperswitchSdkReactNative_" + name]).toInteger()
+// client-core's native SDK; in the repository, a copy kept by the sync script.
+def coreAndroid = file("../client-core/android")
+def syncCore = file("../scripts/sync-core-native.mjs")
+if (syncCore.exists()) {
+  def sync = providers.exec {
+    commandLine("node", syncCore.absolutePath)
+    ignoreExitValue = true
+  }
+  if (sync.result.get().exitValue != 0) {
+    throw new GradleException("${LOG_PREFIX} ${sync.standardError.asText.get().trim()}")
+  }
 }
-
-def isNewArchitectureEnabled() {
-  // To opt-in for the New Architecture, you can either:
-  // - Set `newArchEnabled` to true inside the `gradle.properties` file
-  // - Invoke gradle with `-newArchEnabled=true`
-  // - Set an environment variable `ORG_GRADLE_PROJECT_newArchEnabled=true`
-  return project.hasProperty("newArchEnabled") && project.newArchEnabled == "true"
-}
-
-if (isNewArchitectureEnabled()) {
-  apply plugin: "com.facebook.react"
+if (!new File(coreAndroid, "hyperswitch-sdk-android/src/main/kotlin").isDirectory()) {
+  throw new GradleException(
+    "${LOG_PREFIX} client-core sources are missing at ${coreAndroid}. " +
+    "In a checkout of the repository, run: git submodule update --init --recursive"
+  )
 }
 
 def safeExtGet(prop, fallback) {
@@ -42,8 +43,7 @@ def resolveReactNativeDirectory() {
   if (reactNativeLocation != null) {
     return file(reactNativeLocation)
   }
-
-  // Fallback to node resolver for custom directory structures like monorepos.
+  // Node resolution handles hoisted and monorepo layouts.
   def reactNativePackage = file(
     providers.exec {
       workingDir(rootDir)
@@ -53,58 +53,73 @@ def resolveReactNativeDirectory() {
   if (reactNativePackage.exists()) {
     return reactNativePackage.parentFile
   }
-
-  throw new GradleException("[@juspay-tech/react-native-hyperswitch] Unable to resolve react-native location in node_modules. Your app should define `REACT_NATIVE_NODE_MODULES_DIR` extension property in `app/build.gradle` with a path to react-native in node_modules.")
+  throw new GradleException("${LOG_PREFIX} Unable to resolve react-native in node_modules. Define `REACT_NATIVE_NODE_MODULES_DIR` in the app's root build.gradle ext.")
 }
 
-def reactNativeRootDir = resolveReactNativeDirectory()
+// Needs the new architecture and React Native 0.82+: fail the build, not at runtime.
 def reactNativeProperties = new Properties()
-file("$reactNativeRootDir/ReactAndroid/gradle.properties").withInputStream { reactNativeProperties.load(it) }
-
+file("${resolveReactNativeDirectory()}/ReactAndroid/gradle.properties").withInputStream { reactNativeProperties.load(it) }
 def REACT_NATIVE_VERSION = reactNativeProperties.getProperty("VERSION_NAME")
-def REACT_NATIVE_MINOR_VERSION = REACT_NATIVE_VERSION.startsWith("0.0.0-") ? 1000 : REACT_NATIVE_VERSION.split("\\.")[1].toInteger()
-def REACT_NATIVE_VERSION_NAME = "rn${REACT_NATIVE_MINOR_VERSION}"
+if (!REACT_NATIVE_VERSION.startsWith("0.0.0-")) {
+  def (rnMajor, rnMinor) = REACT_NATIVE_VERSION.tokenize(".").take(2).collect { it.toInteger() }
+  if (rnMajor == 0 && rnMinor < 82) {
+    def pkg = new groovy.json.JsonSlurper().parse(file("../package.json"))
+    throw new GradleException(
+      "${LOG_PREFIX} ${pkg.version} requires React Native 0.82 or newer; this app uses ${REACT_NATIVE_VERSION}. " +
+      "Use @juspay-tech/react-native-hyperswitch@1 for older React Native versions."
+    )
+  }
+}
 
-def packageJsonFile = file("../package.json")
-if (!packageJsonFile.exists()) {
-  throw new GradleException(
-    "[@juspay-tech/react-native-hyperswitch] package.json not found at ${packageJsonFile.absolutePath}; unable to determine the SDK version"
-  )
+// One SDK bundle per React Native minor; a newer React Native gets the newest.
+def bundleMinors = (file("../bundles").listFiles() ?: [] as File[])
+  .findAll { it.isDirectory() && it.name ==~ /0\.\d+/ }
+  .collect { it.name }
+  .sort { it.tokenize(".")[1].toInteger() }
+if (bundleMinors.isEmpty()) {
+  throw new GradleException("${LOG_PREFIX} No SDK bundles in ${file("../bundles")}; the package is incomplete.")
 }
-def packageJson
-try {
-  packageJson = new groovy.json.JsonSlurper().parseText(packageJsonFile.text)
-} catch (Exception e) {
-  throw new GradleException(
-    "[@juspay-tech/react-native-hyperswitch] Failed to parse ${packageJsonFile.absolutePath}: ${e.message}", e
-  )
+def HYPERSWITCH_BUNDLE_MINOR = bundleMinors.last()
+if (REACT_NATIVE_VERSION.startsWith("0.0.0-")) {
+  logger.warn("${LOG_PREFIX} React Native ${REACT_NATIVE_VERSION}: using the SDK bundle built for React Native ${HYPERSWITCH_BUNDLE_MINOR}.")
+} else {
+  def appMinor = REACT_NATIVE_VERSION.tokenize(".")[1].toInteger()
+  def fitting = bundleMinors.findAll { it.tokenize(".")[1].toInteger() <= appMinor }
+  HYPERSWITCH_BUNDLE_MINOR = fitting ? fitting.last() : bundleMinors.first()
+  if (HYPERSWITCH_BUNDLE_MINOR != "0.${appMinor}") {
+    logger.warn(
+      "${LOG_PREFIX} No SDK bundle for React Native 0.${appMinor} yet; using the one built for ${HYPERSWITCH_BUNDLE_MINOR}. " +
+      "Check for a newer @juspay-tech/react-native-hyperswitch."
+    )
+  }
 }
-if (!packageJson.version) {
-  throw new GradleException(
-    "[@juspay-tech/react-native-hyperswitch] 'version' not found in ${packageJsonFile.absolutePath}"
-  )
-}
-version = packageJson.version
 
-//print("${REACT_NATIVE_VERSION_NAME}")
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+apply plugin: "kotlin-parcelize"
+// Codegen for this package's library (HyperswitchClientCoreSpec, see package.json).
+apply plugin: "com.facebook.react"
+
+def getExtOrIntegerDefault(name) {
+  return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["HyperswitchSdkReactNative_" + name]).toInteger()
+}
+
+def packageVersion = new groovy.json.JsonSlurper().parse(file("../package.json")).version
+
 android {
-  namespace "com.hyperswitchsdkreactnative"
+  // client-core's sources refer to io.hyperswitch.R and io.hyperswitch.BuildConfig.
+  namespace "io.hyperswitch"
 
   compileSdkVersion getExtOrIntegerDefault("compileSdkVersion")
 
   defaultConfig {
     minSdkVersion getExtOrIntegerDefault("minSdkVersion")
     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
-    versionCode 1
-    versionName "1.0"
-    buildConfigField "String", "VERSION_NAME", "\"${version}\""
-    buildConfigField "boolean", "IS_HERMES_ENABLED", hermesEnabled
-    buildConfigField "boolean", "IS_NEW_ARCHITECTURE_ENABLED", newArchEnabled
-    // manifestPlaceholders = [
-    //   hermesEnabled: hermesEnabled,
-    //   newArchEnabled : newArchEnabled
-    // ]
+    // Reported as the SDK version in client-core's logs and session parameters.
+    buildConfigField "String", "VERSION_NAME", "\"${packageVersion}\""
+    consumerProguardFiles "consumer-rules.pro", "${coreAndroid}/hyperswitch-sdk-android/consumer-rules.pro"
   }
+
   buildFeatures {
     buildConfig true
   }
@@ -113,9 +128,6 @@ android {
     release {
       minifyEnabled false
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-    }
-    debug {
-      debuggable true
     }
   }
 
@@ -135,50 +147,39 @@ android {
 
   sourceSets.main {
     manifest.srcFile "src/main/AndroidManifest.xml"
-    assets.srcDirs = REACT_NATIVE_MINOR_VERSION >= 82
-      ? ["src/main/assets"]
-      : ["src/rn79/assets"]
-    java {
-      srcDirs += [
-        "generated/java",
-        "generated/jni",
-        "build/generated/source/packagelist"
-      ]
-
-      if (!isNewArchitectureEnabled()) {
-        srcDirs += [
-          "src/legacy/java",
-        ]
-      }
-
-      if (REACT_NATIVE_MINOR_VERSION >= 81) {
-        srcDirs += [
-          "src/rn81/java",
-        ]
-      } else {
-        srcDirs += [
-          "src/rn79/java",
-        ]
-      }
-    }
-  }
-
-  packagingOptions {
-    pickFirst '**/libc++_shared.so'
-    pickFirst '**/libfbjni.so'
-    pickFirst '**/libreactnativejni.so'
+    assets.srcDirs = ["../bundles/${HYPERSWITCH_BUNDLE_MINOR}/android"]
+    java.srcDirs += [
+      // client-core's host policy for this wrapper (instead of its react-native module's src/sdkHost).
+      "src/host/kotlin",
+      // client-core's modules have their own R classes; here they are one library.
+      "src/moduleStubs/kotlin",
+      "${coreAndroid}/hyperswitch-sdk-android/src/main/kotlin",
+      "${coreAndroid}/hyperswitch-sdk-android-react-native/src/main/kotlin",
+      "${coreAndroid}/hyperswitch-sdk-android-api/src/main/kotlin",
+    ]
+    res.srcDirs += [
+      "${coreAndroid}/hyperswitch-sdk-android/src/main/res",
+      "${coreAndroid}/hyperswitch-sdk-android-react-native/src/main/res",
+    ]
   }
 }
-apply from: "./hyperswitch_autolinking.gradle"
-applyHyperswitchAutolinking(project)
+
+apply from: "./hyperswitch_sdk_host.gradle"
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "com.google.android.gms:play-services-wallet:19.4.0"
-  implementation 'androidx.activity:activity-ktx:1.10.1'
-  implementation 'org.greenrobot:eventbus:3.1.0'
-//  implementation "io.hyperswitch:hyperswitch-sdk-android-airborne:1.0.0"
+
   implementation "io.hyperswitch:hyperswitch-sdk-android-common:1.0.1"
   implementation "io.hyperswitch:hyperswitch-sdk-android-logger:1.0.7"
-  implementation 'io.hyperswitch:hyperswitch-sdk-android-webview-utils:1.0.7'
+  implementation "io.hyperswitch:hyperswitch-sdk-android-webview-utils:1.0.7"
+
+  implementation "com.google.android.gms:play-services-wallet:19.4.0"
+  implementation "org.greenrobot:eventbus:3.3.1"
+  implementation "androidx.appcompat:appcompat:1.7.0"
+  implementation "androidx.activity:activity-ktx:1.10.1"
+  implementation "androidx.fragment:fragment-ktx:1.8.6"
+  implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
+  implementation "androidx.preference:preference-ktx:1.2.1"
+  implementation "androidx.annotation:annotation:1.9.1"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1"
 }

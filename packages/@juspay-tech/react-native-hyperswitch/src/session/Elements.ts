@@ -7,11 +7,11 @@ import type { PaymentResult } from '../types/paymentresult';
 import type { Elements } from '../types/elements';
 import { mapNativeResponseToPaymentResult } from '../native/NativeResponseMapper';
 import { confirmPayment as confirmWidgetPayment } from '../widget/WidgetRegistry';
-import { updateIntent } from './PaymentSession';
 import {
   bindGetCustomerSavedPaymentMethods,
   bindGetWalletSession,
   bindPresentPaymentSheet,
+  bindUpdateIntent,
 } from './binders';
 
 type ElementsNativeActions = Pick<
@@ -52,7 +52,7 @@ export function createElementsNativeActions(
 
     getWalletSession: bindGetWalletSession(bindings),
 
-    updateIntent,
+    updateIntent: bindUpdateIntent(bindings),
   };
 }
 

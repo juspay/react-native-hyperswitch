@@ -39,9 +39,12 @@ export default defineConfig([
   },
   {
     ignores: [
-      '**/node_modules/', 
-      '**/lib/', 
-      '**/example/', 
+      '**/node_modules/',
+      '**/lib/',
+      '**/build/',
+      '**/example/',
+      'packages/@juspay-tech/hyperswitch-client-core/**',
+      'packages/@juspay-tech/react-native-hyperswitch/src/codegen/core/**',
       '**/*.bs.js',
       '**/*.res.js',
       '**/*.gen.tsx'
