@@ -16,7 +16,7 @@ using namespace facebook::react;
 static double PaypalButtonBorderRadius(const PaypalButtonProps &props)
 {
   const auto &radius = props.borderRadii.all;
-  return radius.has_value() && radius->unit == UnitType::Point ? radius->value : props.borderRadius;
+  return radius.has_value() && radius->unit == UnitType::Point ? radius->value : 0;
 }
 
 @interface PaypalButtonComponentView : RCTViewComponentView
