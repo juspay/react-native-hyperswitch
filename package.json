@@ -1,6 +1,6 @@
 {
   "name": "react-native-hyperswitch-libraries",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "A monorepo for React Native Hyperswitch libraries",
   "main": "index.js",
