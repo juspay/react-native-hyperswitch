@@ -48,8 +48,11 @@ class PaypalButtonViewManager :
     PaypalButtonViewManagerImpl.setButtonSize(view, value)
   }
 
-  @ReactProp(name = "borderRadius", defaultDouble = 0.0)
-  override fun setBorderRadius(view: PaypalButtonView, value: Double) {
-    PaypalButtonViewManagerImpl.setBorderRadius(view, value)
+  @ReactProp(name = "borderRadius", defaultFloat = Float.NaN)
+  override fun setBorderRadius(view: PaypalButtonView, borderRadius: Float) {
+    PaypalButtonViewManagerImpl.setBorderRadius(
+      view,
+      if (borderRadius.isNaN()) 0.0 else borderRadius.toDouble(),
+    )
   }
 }

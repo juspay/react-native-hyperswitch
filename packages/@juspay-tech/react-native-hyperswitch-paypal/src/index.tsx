@@ -4,10 +4,14 @@ import NativeHyperswitchPaypal from './NativeHyperswitchPaypal';
 // into the host app, which lets consumers treat this package as optional.
 export const isAvailable = NativeHyperswitchPaypal != null;
 
+import type { HostComponent } from 'react-native';
 import PaypalButtonNativeComponent from './PaypalButtonNativeComponent';
+import type { NativeProps } from './PaypalButtonNativeComponent';
 
-export const PaypalButton = PaypalButtonNativeComponent;
-export type { NativeProps as PaypalButtonProps } from './PaypalButtonNativeComponent';
+export type PaypalButtonProps = NativeProps & { borderRadius?: number };
+
+export const PaypalButton =
+  PaypalButtonNativeComponent as HostComponent<PaypalButtonProps>;
 
 export type PayPalResult = {
   status: string;
