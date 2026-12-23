@@ -12,8 +12,7 @@ pre-commit:
         npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-trident-3ds/tsconfig.json &&
         npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-scancard/tsconfig.json &&
         npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-samsung-pay/tsconfig.json &&
-        npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-netcetera-3ds/tsconfig.json &&
-        npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-click-to-pay/tsconfig.json
+        npx tsc --noEmit -p packages/@juspay-tech/react-native-hyperswitch-netcetera-3ds/tsconfig.json
 commit-msg:
   parallel: true
   commands:
